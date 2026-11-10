@@ -131,6 +131,47 @@ Detected at entry by `any(!isfinite, mid.(M))` so the rest of the routine doesn'
 
 ## Per-iteration journal
 
+### Upstream synchronization — 2026-11-10
+
+Reviewed `yuuka-math/veigs` from `6556d39a0d9819bb172d232062b698aa76e420f6`
+through `fb15dd6b2d2a09c685167b25422e46e96911b201`, against Julia baseline
+`d9194999438841124f0124fe58541e2493110b2b`. The four merges and final
+correction landed on November 10, 2026 (JST), within the preceding 48 hours;
+the merged feature commits themselves were authored earlier.
+
+- [PR #2](https://github.com/yuuka-math/veigs/pull/2), merge `115e8e8`:
+  extending right uses the maximum upper endpoint of the previous cluster;
+  extending left uses its minimum lower endpoint. Clear the opposite
+  spectrum-extreme flag when extending to a neighbouring cluster.
+- [PR #3](https://github.com/yuuka-math/veigs/pull/3), merge `e4ee591`:
+  run both inertia searches in `veig` at every index, including 1 and n.
+- [PR #4](https://github.com/yuuka-math/veigs/pull/4), merge `5a6749c`:
+  preserve Julia's optimized LDL reconstruction with explicit roundoff
+  enclosures, rather than duplicate MATLAB's interval matrix products.
+  Add strict analytic eigenvalue and exact rational residual regressions.
+  The tridiagonal shortcut now checks the full interval input's bandwidth,
+  preventing zero-midpoint uncertainty outside the band from being omitted
+  from the residual; dense and sparse interval regressions cover this case.
+- [PR #5](https://github.com/yuuka-math/veigs/pull/5), merge `30f3f4d`:
+  require the certified lower bound for B to be positive and finite before
+  division, using the existing `VeigsRoughBoundError` type. Apply the same
+  finiteness precondition to the exported `lehmann_behnke` entry point.
+- [Norm correction](https://github.com/yuuka-math/veigs/commit/fb15dd6b2d2a09c685167b25422e46e96911b201):
+  retain upstream's conservative dimension factor in the global spectral
+  bounds and both local residual estimates. Julia's `opnorm(M, Inf)` and
+  MATLAB's `norm(M, 'inf')` are both maximum-row-sum norms; the factor is a
+  conservative parity choice, not a language-semantics conversion. Reuse
+  `_nonneg_norms_up` and scalar interval arithmetic to round bounds outward.
+  The increased estimate exercises the residual-shrinking path on the
+  dumbbell FEM problem. Specialize `sym_hull` for sparse inputs using native
+  sparse broadcasting: the generic dense-index traversal otherwise spends
+  minutes inserting sparse entries. The specialized operation retains the
+  same entrywise interval hull and the union of the input/transpose patterns.
+
+The new soundness regressions use analytic eigenvalues at 256-bit precision
+or exact rational residuals, with strict containment and no ULP tolerance.
+Existing sparse factorization paths and public return signatures are retained.
+
 ### Iter 0 — scaffolding (🟢)
 - Created package structure as listed in the §9 layout of the port plan, but with `bench/`, `docs/`, `matlab_golden/`, `.github/workflows/` deferred to later iterations.
 - Used a hand-rolled fresh UUID for the `Veigs` package.

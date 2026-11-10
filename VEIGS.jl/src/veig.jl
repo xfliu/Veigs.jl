@@ -103,22 +103,15 @@ function veig(A::AbstractMatrix, B::AbstractMatrix, ind = 1:size(A, 1))
         eig_test = eig_list[index]
 
         # ---- Rough lower bound ---------------------------------------------
-        if index == 1
-            neg_num_low     = 0
-            lambda_test_low = eig_test
-        else
-            (neg_num_low, lambda_test_low) =
-                _rough_lower_search(A_mid, B_mid, eig_test, index)
-        end
+        # Even at the spectrum extremes, the approximate eigenvalue may
+        # lie on the wrong side of the exact eigenvalue. Certify its inertia
+        # before using it as an endpoint (upstream MATLAB PR #3).
+        (neg_num_low, lambda_test_low) =
+            _rough_lower_search(A_mid, B_mid, eig_test, index)
 
         # ---- Rough upper bound ---------------------------------------------
-        if index == n
-            neg_zero_num_upper = n
-            lambda_test_upper  = eig_test
-        else
-            (neg_zero_num_upper, lambda_test_upper) =
-                _rough_upper_search(A_mid, B_mid, eig_test, index)
-        end
+        (neg_zero_num_upper, lambda_test_upper) =
+            _rough_upper_search(A_mid, B_mid, eig_test, index)
 
         # ---- Verified lower bound ------------------------------------------
         lambda_lower = _verified_one_sided_bound(

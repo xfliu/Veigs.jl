@@ -105,11 +105,13 @@ function verified_ldl(M::AbstractMatrix; uplo::Symbol = :L,
         throw(DomainError(M, "verified_ldl: midpoint contains Inf or NaN"))
     end
 
-    # Tridiagonal fast path — for inputs whose midpoint has bandwidth ≤ 1
+    # Tridiagonal fast path — for inputs with bandwidth ≤ 1
     # (1D Laplacians, banded n=2 problems, FEM 1D-line). LDL of a
     # SymTridiagonal is O(n); the full residual L·D·Lᵀ is pentadiagonal
     # so we only build O(n) of its entries.
-    if uplo === :L && ldl_backend !== :dense && _is_tridiagonal_midpoint(Mm, n)
+    # Check the full interval input: a zero midpoint outside the band can
+    # still carry uncertainty that the banded residual would otherwise drop.
+    if uplo === :L && ldl_backend !== :dense && _is_tridiagonal_midpoint(M, n)
         Mi_for_tridiag = is_interval_input ? M : interval.(M)
         result = _verified_ldl_tridiag(Mi_for_tridiag, Mm, n)
         result === nothing || return result
@@ -248,9 +250,11 @@ end
 
 function _is_tridiagonal_midpoint(Mm::AbstractMatrix, n::Int)
     n ≥ 2 || return true                    # 1×1 and 0×0 trivially tridiag
+    # Interval equality is inconclusive when an interval merely contains 0.
+    entry_iszero = eltype(Mm) <: Interval ? _is_zero : iszero
     @inbounds for j in 1:n
         for i in 1:n
-            if abs(i - j) > 1 && !iszero(Mm[i, j])
+            if abs(i - j) > 1 && !entry_iszero(Mm[i, j])
                 return false
             end
         end
@@ -263,12 +267,13 @@ end
 # and turns the dense version into O(n² log nnz) overall).
 function _is_tridiagonal_midpoint(Mm::SparseMatrixCSC, n::Int)
     n ≥ 2 || return true
+    entry_iszero = eltype(Mm) <: Interval ? _is_zero : iszero
     rowval = SparseArrays.rowvals(Mm)
     colptr = SparseArrays.getcolptr(Mm)
     @inbounds for j in 1:n
         for k in colptr[j]:(colptr[j+1] - 1)
             i = rowval[k]
-            if abs(i - j) > 1 && !iszero(Mm.nzval[k])
+            if abs(i - j) > 1 && !entry_iszero(Mm.nzval[k])
                 return false
             end
         end

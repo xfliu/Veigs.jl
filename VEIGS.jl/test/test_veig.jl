@@ -15,6 +15,9 @@
 #  10. interval input with non-zero radius: bounds are wider but still sound.
 #  11. soundness — for every test case, returned bounds CONTAIN the float
 #      eigenvalues from `eigvals(Symmetric(A_mid), Symmetric(B_mid))`.
+#  12. extreme endpoints: strict containment of high-precision analytic
+#      eigenvalues, including a scalar generalized problem.
+#  13. rough endpoint search rejects seeds on the wrong side of the spectrum.
 
 using Test, Random, LinearAlgebra
 import Veigs
@@ -158,6 +161,55 @@ Random.seed!(20260501)
                 @test inf(bounds[slot]) ≤ ev[i] ≤ sup(bounds[slot])
             end
         end
+    end
+
+    @testset "12. analytic endpoint and LDL residual regressions" begin
+        # Upstream MATLAB PRs #3/#4: approximate extreme eigenvalues must
+        # pass the inertia search, and LDL reconstruction roundoff must be
+        # enclosed. Use analytic references at 256-bit precision, with no
+        # tolerance that could conceal an inward-rounded endpoint.
+        setprecision(BigFloat, 256) do
+            A = [-64.0 -64.0; -64.0 -62.0]
+            B = Matrix{Float64}(I, 2, 2)
+            root_lo = setrounding(BigFloat, RoundDown) do
+                sqrt(BigFloat(4097))
+            end
+            root_hi = setrounding(BigFloat, RoundUp) do
+                sqrt(BigFloat(4097))
+            end
+            reference_lo = setrounding(BigFloat, RoundDown) do
+                [BigFloat(-63) - root_hi, BigFloat(-63) + root_lo]
+            end
+            reference_hi = setrounding(BigFloat, RoundUp) do
+                [BigFloat(-63) - root_lo, BigFloat(-63) + root_hi]
+            end
+            for requested in (1:2, 1:1, 2:2)
+                bounds, ir = veig(A, B, requested)
+                @test all(i -> i in ir, requested)
+                for i in ir
+                    bound = bounds[i - first(ir) + 1]
+                    @test BigFloat(inf(bound)) ≤ reference_lo[i]
+                    @test reference_hi[i] ≤ BigFloat(sup(bound))
+                end
+            end
+
+            bounds, ir = veig(reshape([7.0], 1, 1), reshape([2.0], 1, 1))
+            @test ir == 1:1
+            @test BigFloat(inf(only(bounds))) ≤ BigFloat(7) / 2 ≤ BigFloat(sup(only(bounds)))
+        end
+    end
+
+    @testset "13. rough searches verify both extreme endpoints" begin
+        A = Matrix(Diagonal([1.0, 2.0]))
+        B = Matrix{Float64}(I, 2, 2)
+        # Force the initial approximations onto the wrong side, even when
+        # LAPACK happens to return exact endpoints on this platform.
+        neg, lower = Veigs._rough_lower_search(A, B, nextfloat(1.0), 1)
+        @test neg == 0
+        @test lower ≤ 1.0
+        nonpos, upper = Veigs._rough_upper_search(A, B, prevfloat(2.0), 2)
+        @test nonpos == 2
+        @test upper ≥ 2.0
     end
 
 end

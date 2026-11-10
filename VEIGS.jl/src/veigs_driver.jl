@@ -55,7 +55,9 @@ eigenproblem `A x = λ B x`, selected by `sigma`.
 returned `lambda` and `ind_range` may include extra eigenvalues if a
 cluster reaches outward; this matches MATLAB behavior.
 
-`B` must be positive definite (interval PD allowed).
+`B` must be positive definite (interval PD allowed). Throws
+`VeigsRoughBoundError` if a positive finite lower bound for `B` cannot be
+certified at the input scale.
 """
 veigs(A::AbstractMatrix, B::AbstractMatrix) = _veigs_dispatch(A, B, 1, :largestabs)
 
@@ -142,9 +144,14 @@ function _veigs_dispatch(A::AbstractMatrix, B::AbstractMatrix,
             interval.(Matrix{Float64}(I, n, n))
     λ_B_min       = rough_lower(Bi, I_int,
                                 λ_B_min_rough, λ_B_min_rough / 2)
-    A_inf_norm    = opnorm(_sup_abs_matrix(Ai), Inf)
-    lambda_rough_min = -A_inf_norm / λ_B_min
-    lambda_rough_max =  A_inf_norm / λ_B_min
+    (isfinite(λ_B_min) && λ_B_min > 0) ||
+        throw(VeigsRoughBoundError(
+            "veigs: could not certify a positive finite lower bound for B"))
+    # Match MATLAB's conservative dimension factor; round the norm and
+    # scalar arithmetic upward before using them as spectral bounds.
+    A_inf_norm = _nonneg_norms_up(_sup_abs_matrix(Ai))[2]
+    lambda_rough_max = sup(interval(n) * interval(A_inf_norm) / interval(λ_B_min))
+    lambda_rough_min = -lambda_rough_max
 
     # ---- Initial direction flags ----------------------------------------
     direction_left  = true
@@ -191,21 +198,23 @@ function _veigs_dispatch(A::AbstractMatrix, B::AbstractMatrix,
             global_r_local = last(ind_range) + 1
 
             if direction_right
-                global_rho_local = maximum(inf, lambda)
+                # The new block needs an upper bound on its left neighbour.
+                global_rho_local = maximum(sup, lambda)
                 (loc_lambda, loc_lir, loc_gir) = _veigs_eig_local_bound(
                     Ai, Bi, eig_list, V, ind_right, rough,
                     global_r_local, global_s_local, global_rho_local, global_sigma,
-                    SIGMA_min, SIGMA_max, false, direction_right)
+                    false, SIGMA_max, false, direction_right)
                 append!(lambda, loc_lambda)
                 append!(ind_range, collect(loc_gir))
                 lir_r = collect(loc_lir)
             end
             if direction_left
-                global_sigma_local = minimum(sup, lambda)
+                # The new block needs a lower bound on its right neighbour.
+                global_sigma_local = minimum(inf, lambda)
                 (loc_lambda, loc_lir, loc_gir) = _veigs_eig_local_bound(
                     Ai, Bi, eig_list, V, ind_left, rough,
                     global_r_local, global_s_local, global_rho, global_sigma_local,
-                    SIGMA_min, SIGMA_max, direction_left, false)
+                    SIGMA_min, false, direction_left, false)
                 prepend!(lambda, loc_lambda)
                 prepend!(ind_range, collect(loc_gir))
                 lir_l = collect(loc_lir)
@@ -436,7 +445,8 @@ function _veigs_eig_local_bound(Ai::AbstractMatrix{<:Interval},
             # `mag(-x) = mag(x)` so we can drop the negation here, saving an
             # O(nnz) sparse interval allocation. The `+ ΔM` form below
             # likewise replaces `.- (.-ΔM)`, exact in interval arithmetic.
-            err_est = opnorm(_sup_abs_matrix(ΔM), Inf) / λ_B_min
+            residual_inf = _nonneg_norms_up(_sup_abs_matrix(ΔM))[2]
+            err_est = sup(interval(n) * interval(residual_inf) / interval(λ_B_min))
             gap_right = (1 - _VEIGS_LAMBDA_RATIO) * (eig_next - eig_list[s])
             if err_est > gap_right
                 while true
@@ -485,7 +495,8 @@ function _veigs_eig_local_bound(Ai::AbstractMatrix{<:Interval},
             global_rho = rough_lower(Ai, Bi, eig_list[r], lambda_rough_min)
             global_r   = 1
         else
-            err_est = opnorm(_sup_abs_matrix(ΔM), Inf) / λ_B_min
+            residual_inf = _nonneg_norms_up(_sup_abs_matrix(ΔM))[2]
+            err_est = sup(interval(n) * interval(residual_inf) / interval(λ_B_min))
             gap_left = (1 - _VEIGS_LAMBDA_RATIO) * (eig_list[r] - eig_pre)
             if err_est > gap_left
                 while true

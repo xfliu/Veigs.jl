@@ -40,11 +40,10 @@ Mirrors MATLAB `hull(M, M')`. Used wherever the MATLAB code defends
 against asymmetric round-off in interval matrices before calling
 `verified_isspd`.
 
-Implemented as a tight upper-triangle loop (only `n(n+1)/2` calls to
-`hull`, vs `n²` for the broadcast form `hull.(M, transpose(M))`). At
-n=5000 the broadcast form was ~21 % of total `veigs` wall time on the
-profile of 2026-05-01 — most of that overhead is the broadcast
-machinery and `transpose` indexing, not the per-element `hull`.
+Dense inputs use an upper-triangle loop with `n(n+1)/2` calls to `hull`.
+Sparse interval inputs use native sparse broadcasting over the union of
+the input and transpose patterns, avoiding insertion into sparse columns
+inside an n² loop. Missing entries contribute exact zero to the hull.
 
 `assume_symmetric=true` skips the work entirely and returns `M` (or its
 guaranteed-symmetric equivalent). Pass it only when the caller knows
@@ -61,6 +60,13 @@ function sym_hull(M::AbstractMatrix; assume_symmetric::Bool = false)
     n == m || throw(DimensionMismatch("sym_hull: matrix must be square, got $(n)×$(m)"))
     H = similar(M)
     return sym_hull!(H, M)
+end
+
+function sym_hull(M::SparseMatrixCSC{<:Interval}; assume_symmetric::Bool = false)
+    assume_symmetric && return M
+    n, m = size(M)
+    n == m || throw(DimensionMismatch("sym_hull: matrix must be square, got $(n)×$(m)"))
+    return hull.(M, transpose(M))
 end
 
 function sym_hull!(H::AbstractMatrix, M::AbstractMatrix)

@@ -7,6 +7,7 @@ using Test
 import Veigs
 
 @testset "Veigs.jl" begin
+    include("test_sym_hull.jl")
     include("test_inertia.jl")
     include("test_isspd.jl")
     include("test_verified_ldl.jl")
@@ -14,6 +15,7 @@ import Veigs
     include("test_veig.jl")
     include("test_lehmann_behnke.jl")
     include("test_veigs.jl")
+    include("test_upstream_driver.jl")
     include("test_laplacian2d_pk.jl")
     include("test_laplacian2d_dumbbell.jl")
     # include("test_lehmann_behnke.jl")  # iter 5

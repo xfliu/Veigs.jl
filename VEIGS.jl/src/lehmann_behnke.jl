@@ -45,7 +45,7 @@ Arguments:
 - `ρ::Real` — verified upper bound on `λ_{r-1}` (left separator).
 - `σ::Real` — verified lower bound on `λ_{s+1}` (right separator).
 - `λ_B_min::Real` — verified lower bound on the smallest eigenvalue of `B`
-  (positive). Used as the energy denominator in the residual term.
+  (positive and finite). Used as the energy denominator in the residual term.
 - `r, s::Int` — cluster index range (`1 ≤ r ≤ s ≤ n`).
 
 Keyword:
@@ -73,8 +73,8 @@ function lehmann_behnke(A::AbstractMatrix, B::AbstractMatrix,
     1 ≤ r ≤ s ≤ n || throw(ArgumentError("lehmann_behnke: need 1 ≤ r ≤ s ≤ n, got r=$r s=$s n=$n"))
     size(V, 2) == s - r + 1 ||
         throw(ArgumentError("lehmann_behnke: V must have s-r+1 = $(s-r+1) columns, got $(size(V, 2))"))
-    λ_B_min > 0 ||
-        throw(ArgumentError("lehmann_behnke: λ_B_min must be positive, got $λ_B_min"))
+    (isfinite(λ_B_min) && λ_B_min > 0) ||
+        throw(ArgumentError("lehmann_behnke: λ_B_min must be positive and finite, got $λ_B_min"))
 
     # Promote to interval at the requested precision. For `precision === Float64`
     # this is the existing behaviour; for higher precision (`BigFloat`,

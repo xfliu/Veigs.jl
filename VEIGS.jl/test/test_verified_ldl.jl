@@ -22,6 +22,9 @@
 #  10. Non-square input: throws VeigsSizeError.
 #  11. Inf/NaN midpoint: throws DomainError.
 #  12. Performance: n=100 dense factor + interval residual under 100 ms.
+#  16. Exact rational reconstruction: dense, sparse and tridiagonal paths
+#      enclose LDL product roundoff, including interval input endpoints.
+#  17. Off-band interval uncertainty survives a tridiagonal midpoint.
 
 using Test, Random, LinearAlgebra, SparseArrays
 import Veigs
@@ -182,9 +185,9 @@ Random.seed!(20260501)
         @test t < 0.10
     end
 
-    @testset "13. dense-path soundness on 2D Laplacian P1 FEM" begin
+    @testset "13. automatic-path residual on 2D Laplacian P1 FEM" begin
         # 2D Laplacian (5-point K, 7-point M) is non-tridiagonal, so the
-        # tridiag fast-path is skipped and the dense Bunch-Kaufman path
+        # tridiag fast-path is skipped and the sparse LDL path
         # is exercised. The (mid, rad) refactor (#6) computes ΔM in float
         # arithmetic and packs to interval at the end — this is the
         # regression test that the resulting ΔM still rigorously encloses
@@ -251,6 +254,78 @@ Random.seed!(20260501)
         for j in 1:N, i in 1:N
             @test inf(ΔM_f[i, j]) ≤ sup(ΔM_i[i, j])
             @test sup(ΔM_f[i, j]) ≥ inf(ΔM_i[i, j])
+        end
+    end
+
+    @testset "16. upstream PR #4: exact LDL reconstruction enclosure" begin
+        # The MATLAB fix encloses the factor products, not just subtraction
+        # from M. Julia retains its faster float products plus roundoff bounds.
+        # Exact rationals independently check those bounds without rounding
+        # the reference reconstruction back to Float64.
+        Md = [4.0 0.4 -0.2 0.3;
+              0.4 3.0 0.5 -0.1;
+             -0.2 0.5 5.0 0.6;
+              0.3 -0.1 0.6 2.0]
+        Mt = Matrix(SymTridiagonal([4.0, 3.0, 5.0, 2.0], [0.3, 0.5, 0.6]))
+        cases = ((Md, :dense, :L), (Md, :dense, :U),
+                 (sparse(Md), :ldlfac, :L), (Mt, :auto, :L))
+        for (M, backend, uplo) in cases
+            for uncertain in (false, true)
+                Mi = interval.(M)
+                if uncertain
+                    # Keep the structural zeros to exercise the tridiag path.
+                    for j in axes(M, 2), i in axes(M, 1)
+                        iszero(M[i, j]) && continue
+                        Mi[i, j] = interval(prevfloat(M[i, j]), nextfloat(M[i, j]))
+                    end
+                end
+                L, D, p, ΔM, ok = verified_ldl(Mi; ldl_backend = backend, uplo = uplo)
+                @test ok
+                Lq = Rational{BigInt}.(Matrix(L))
+                Dq = Rational{BigInt}.(Matrix(D))
+                recon = Lq * Dq * transpose(Lq)
+                ΔMp = ΔM[p, p]
+                Mip = Mi[p, p]
+                for j in axes(M, 2), i in axes(M, 1)
+                    exact_lo = Rational{BigInt}(inf(Mip[i, j])) - recon[i, j]
+                    exact_hi = Rational{BigInt}(sup(Mip[i, j])) - recon[i, j]
+                    @test Rational{BigInt}(inf(ΔMp[i, j])) ≤ exact_lo
+                    @test exact_hi ≤ Rational{BigInt}(sup(ΔMp[i, j]))
+                end
+                if !uncertain
+                    # Ensure this fixture detects the original failure mode:
+                    # interval subtraction alone misses reconstruction error.
+                    recon_float = Matrix(L) * Matrix(D) * transpose(Matrix(L))
+                    naive = Mip .- interval.(recon_float)
+                    @test any(CartesianIndices(M)) do ij
+                        residual = Rational{BigInt}(inf(Mip[ij])) - recon[ij]
+                        !(Rational{BigInt}(inf(naive[ij])) ≤ residual ≤
+                          Rational{BigInt}(sup(naive[ij])))
+                    end
+                end
+            end
+        end
+    end
+
+    @testset "17. interval uncertainty outside the midpoint band" begin
+        M0 = Matrix(SymTridiagonal(fill(4.0, 4), fill(0.3, 3)))
+        Mi = interval.(M0)
+        Mi[1, 4] = Mi[4, 1] = interval(-0.125, 0.125)
+        @test Veigs._is_tridiagonal_midpoint(mid.(Mi), 4)
+        for M in (Mi, sparse(Mi))
+            L, D, p, ΔM, ok = verified_ldl(M)
+            @test ok
+            Lq = Rational{BigInt}.(Matrix(L))
+            Dq = Rational{BigInt}.(Matrix(D))
+            recon = Lq * Dq * transpose(Lq)
+            ΔMp = ΔM[p, p]
+            Mip = M[p, p]
+            for j in 1:4, i in 1:4
+                exact_lo = Rational{BigInt}(inf(Mip[i, j])) - recon[i, j]
+                exact_hi = Rational{BigInt}(sup(Mip[i, j])) - recon[i, j]
+                @test Rational{BigInt}(inf(ΔMp[i, j])) ≤ exact_lo
+                @test exact_hi ≤ Rational{BigInt}(sup(ΔMp[i, j]))
+            end
         end
     end
 
