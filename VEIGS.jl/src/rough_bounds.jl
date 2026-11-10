@@ -40,7 +40,8 @@ schedule: `λ_k = λ_seed - delta * 2^(k-1)` with `delta = max(eps, (λ_seed - �
 
 Returns the first `λ` at which the test succeeds.
 
-Throws `VeigsRoughBoundError` if no `λ` in `[λ_floor, λ_seed]` certifies PD.
+Throws `ArgumentError` for nonfinite endpoints, and `VeigsRoughBoundError`
+if a candidate is nonfinite or no `λ` in `[λ_floor, λ_seed]` certifies PD.
 """
 function rough_lower(A::AbstractMatrix, B::AbstractMatrix,
                      λ_seed::Real, λ_floor::Real)
@@ -54,7 +55,8 @@ Search upward from `λ_seed` toward `λ_ceiling` (with `λ_ceiling > λ_seed`)
 for a value `λ` such that `verified_isspd(λB - A)` returns `true`. Schedule
 mirrors `rough_lower`.
 
-Throws `VeigsRoughBoundError` if no `λ` in `[λ_seed, λ_ceiling]` certifies PD.
+Throws `ArgumentError` for nonfinite endpoints, and `VeigsRoughBoundError`
+if a candidate is nonfinite or no `λ` in `[λ_seed, λ_ceiling]` certifies PD.
 """
 function rough_upper(A::AbstractMatrix, B::AbstractMatrix,
                      λ_seed::Real, λ_ceiling::Real)
@@ -73,6 +75,8 @@ function _rough_search(A::AbstractMatrix, B::AbstractMatrix,
         throw(VeigsSizeError("rough_bounds: A and B must have the same shape"))
     size(A, 1) == size(A, 2) ||
         throw(VeigsSizeError("rough_bounds: A must be square"))
+    (isfinite(λ_seed) && isfinite(λ_extreme)) ||
+        throw(ArgumentError("rough_bounds: seed and search limit must be finite"))
 
     if direction === :lower
         λ_extreme < λ_seed ||
@@ -89,7 +93,11 @@ function _rough_search(A::AbstractMatrix, B::AbstractMatrix,
     A_mid, A_rad = _midrad_floats(A)
     B_mid, B_rad = _midrad_floats(B)
 
-    delta = max(eps(), abs(λ_seed - λ_extreme) / 2.0^32)
+    # Divide first so finite endpoints of opposite signs cannot overflow
+    # merely while forming their initial separation.
+    delta = max(eps(), abs(λ_seed / 2.0^32 - λ_extreme / 2.0^32))
+    isfinite(delta) ||
+        throw(VeigsRoughBoundError("rough_bounds: nonfinite search step"))
     u = eps(Float64) / 2
     rfac = u / (1 - u)
     n = size(A_mid, 1)
@@ -108,6 +116,8 @@ function _rough_search(A::AbstractMatrix, B::AbstractMatrix,
     for k in 1:_ROUGH_BOUNDS_MAX_K
         step = delta * 2.0^(k - 1)
         λ = direction === :lower ? λ_seed - step : λ_seed + step
+        isfinite(λ) ||
+            throw(VeigsRoughBoundError("rough_bounds: nonfinite search candidate"))
 
         # First iteration always runs (matches MATLAB `|| (k == 1)` clause).
         # Subsequent iterations exit if λ has crossed the bound.

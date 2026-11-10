@@ -15,6 +15,7 @@
 #   9. Symmetric A wrapper / interval input: still works.
 #  10. wrong direction (λ_floor ≥ λ_seed) throws ArgumentError.
 #  11. mismatched A/B shapes throws VeigsSizeError.
+#  12. nonfinite search endpoints and overflowing candidates fail explicitly.
 
 using Test, Random, LinearAlgebra
 import Veigs
@@ -150,6 +151,20 @@ Random.seed!(20260501)
     @testset "11. shape mismatch throws VeigsSizeError" begin
         @test_throws VeigsSizeError rough_lower(zeros(3, 3), zeros(2, 2), 0.0, -1.0)
         @test_throws VeigsSizeError rough_lower(zeros(3, 4), zeros(3, 4), 0.0, -1.0)
+    end
+
+    @testset "12. finite search endpoints and candidates" begin
+        B = Matrix{Float64}(I, 2, 2)
+        for value in (Inf, -Inf, NaN)
+            @test_throws ArgumentError rough_lower(B, B, value, -1.0)
+            @test_throws ArgumentError rough_lower(B, B, 1.0, value)
+            @test_throws ArgumentError rough_upper(B, B, value, 2.0)
+            @test_throws ArgumentError rough_upper(B, B, 1.0, value)
+        end
+        # No positive candidate can make λ*(-I) positive definite. The
+        # finite initial endpoints must not allow an Inf candidate through.
+        @test_throws VeigsRoughBoundError rough_upper(
+            zeros(2, 2), -B, floatmax(Float64) / 2, floatmax(Float64))
     end
 
 end

@@ -14,6 +14,8 @@
 #  11. Sparse interval matrix                            : same as dense
 #  12. Cross-check Rump vs solve-based                   : DEFERRED to iter 3
 #  13. Performance: n=100 dense < 50 ms; n=50 with radius < 100 ms
+#  14. Directed-rounding shift and norm bounds preserve soundness.
+#  15. Geometric norm bounds avoid overflow and underflow at finite scales.
 
 using Test, Random, LinearAlgebra, SparseArrays
 import Veigs
@@ -161,6 +163,27 @@ Random.seed!(20260501)
         @test verified_isspd(sparse(B); method = :rump2006)
         @test Veigs._symmetrization_error_up(B, (B + B') / 2) > 0
         @test Veigs._symmetrization_error_up(A, (A + A') / 2) == 0
+    end
+
+    @testset "15. geometric norm bounds at extreme scales" begin
+        setprecision(BigFloat, 256) do
+            for (a, b) in ((ldexp(1.0, 1000), ldexp(1.0, 1000)),
+                           (ldexp(1.0, -1000), ldexp(1.0, -1000)),
+                           (ldexp(1.0, 1000), ldexp(1.0, -1000)),
+                           (floatmax(Float64), eps(Float64)),
+                           (0.0, floatmax(Float64)))
+                upper = Veigs._sqrt_prod_up(a, b)
+                exact = sqrt(BigFloat(a) * BigFloat(b))
+                @test isfinite(upper)
+                @test BigFloat(upper) >= exact
+            end
+        end
+        scale = ldexp(1.0, 990)
+        # Large finite radius norms must still allow a valid PD certificate.
+        M = interval.(Matrix(Diagonal([2scale, 3scale])))
+        M[1, 1] = interval(scale, 3scale)
+        @test verified_isspd(M)
+        @test verified_isspd(sparse(M))
     end
 
 end

@@ -8,6 +8,8 @@
 #   3. smallest/largest selectors reset the consumed extreme-side flag.
 #   4. tiny positive B with a nonpositive certified bound fails explicitly.
 #   5. public Lehmann-Behnke rejects zero, negative, and nonfinite bounds.
+#   6. uncertainty in a remote eigenvalue preserves left/right separation.
+#   7. finite spectra near the Float64 limit retain finite verified bounds.
 
 using Test, Random, LinearAlgebra
 using IntervalArithmetic: interval, inf, sup
@@ -62,6 +64,37 @@ Random.seed!(20260501)
         for c in (0.0, -1.0, NaN, Inf, -Inf)
             @test_throws ArgumentError lehmann_behnke(
                 A, B, [1.0, 2.0, 3.0], B[:, 2:2], 1.0, 3.0, c, 2, 2)
+        end
+    end
+
+    @testset "induced norm preserves a narrow separator gap" begin
+        B = Matrix{Float64}(I, 3, 3)
+        # Only the remote eigenvalue is uncertain. Multiplying its residual
+        # norm by n made the halving search miss the valid separator gap.
+        for (lo, hi, sigma, exact) in (
+            ([0.0, 10.0, 11.2], [2.0, 10.0, 11.2], 9.9, 10.0),
+            ([-11.2, -10.0, -2.0], [-11.2, -10.0, 0.0], -9.9, -10.0),
+        )
+            A = interval.(Matrix(Diagonal(lo)), Matrix(Diagonal(hi)))
+            bounds, indices = veigs(A, B, 1, sigma)
+            @test indices == 2:2
+            @test length(bounds) == 1
+            @test inf(bounds[1]) <= exact <= sup(bounds[1])
+        end
+    end
+
+    @testset "large finite generalized eigenvalues" begin
+        A = ldexp(1.0, 1023) .* Matrix{Float64}(I, 2, 2)
+        B = 4.0 .* Matrix{Float64}(I, 2, 2)
+        exact = ldexp(1.0, 1021)
+        for sigma in (:smallestreal, :largestreal)
+            bounds, indices = veigs(A, B, 1, sigma)
+            @test !isempty(indices)
+            @test length(bounds) == length(indices)
+            for bound in bounds
+                @test isfinite(inf(bound)) && isfinite(sup(bound))
+                @test inf(bound) <= exact <= sup(bound)
+            end
         end
     end
 end

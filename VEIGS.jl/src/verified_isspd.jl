@@ -165,7 +165,9 @@ end
 
 _add_up(a::Float64, b::Float64) = sup(interval(a) + interval(b))
 _sub_down(a::Float64, b::Float64) = inf(interval(a) - interval(b))
-_sqrt_prod_up(a::Float64, b::Float64) = sup(sqrt(interval(a) * interval(b)))
+# Take roots first: a*b can overflow even when its square root is finite.
+# Each root and the final product retain directed interval rounding.
+_sqrt_prod_up(a::Float64, b::Float64) = sup(sqrt(interval(a)) * sqrt(interval(b)))
 
 # Upper bound for the exact sum of `nterms` nonnegative numbers whose
 # floating-point sum, in any order, is `s`.  The rounding error of any
@@ -267,6 +269,9 @@ function _verified_isspd_rump2006_midrad(Mm::AbstractMatrix,
     else
         (Mm + Mm') / 2
     end
+    # Finite inputs can overflow during symmetrization. Fail closed before
+    # constructing scalar intervals from a nonfinite intermediate.
+    any(!isfinite, Msym) && return false
     sym_err = _symmetrization_error_up(Mm, Msym)
     isfinite(sym_err) || return false
     Mm = Msym
@@ -292,6 +297,7 @@ function _verified_isspd_rump2006_midrad(Mm::AbstractMatrix,
     tr_up   = _nonneg_sum_up(tr_abs, n)      # the trace sum, rounded upward
     isfinite(tr_up) || return false
     c_round = sup(γfac * interval(tr_up) + interval(Float64(n)) * M_const * eta)
+    isfinite(c_round) || return false
 
     # Interval-radius bound: r ≥ ρ(R) ≤ √(‖R‖₁·‖R‖_∞).
     r_int = if Mr === nothing
@@ -305,8 +311,11 @@ function _verified_isspd_rump2006_midrad(Mm::AbstractMatrix,
         (isfinite(r1) && isfinite(rinf)) || return false
         _sqrt_prod_up(r1, rinf)
     end
+    isfinite(r_int) || return false
 
-    shift = _add_up(_add_up(c_round, r_int), sym_err)
+    shift = _add_up(c_round, r_int)
+    isfinite(shift) || return false
+    shift = _add_up(shift, sym_err)
     isfinite(shift) || return false
 
     # Tridiagonal fast path. For an n×n symmetric tridiagonal SPD matrix,

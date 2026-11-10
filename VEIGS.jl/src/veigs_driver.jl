@@ -26,7 +26,7 @@
 
 using LinearAlgebra
 using SparseArrays
-using IntervalArithmetic: Interval, interval, mid, hull, mag, inf, sup
+using IntervalArithmetic: Interval, interval, mid, hull, mag, radius, inf, sup
 import KrylovKit
 
 const _LEGACY_SIGMA = Dict{Symbol,Symbol}(
@@ -147,10 +147,22 @@ function _veigs_dispatch(A::AbstractMatrix, B::AbstractMatrix,
     (isfinite(λ_B_min) && λ_B_min > 0) ||
         throw(VeigsRoughBoundError(
             "veigs: could not certify a positive finite lower bound for B"))
-    # Match MATLAB's conservative dimension factor; round the norm and
-    # scalar arithmetic upward before using them as spectral bounds.
-    A_inf_norm = _nonneg_norms_up(_sup_abs_matrix(Ai))[2]
-    lambda_rough_max = sup(interval(n) * interval(A_inf_norm) / interval(λ_B_min))
+    # Every represented A is symmetric, hence ||A||₂ <= ||A||∞. The
+    # magnitude row sums certify the bound without a dimension factor.
+    # The separate midpoint/radius estimate only widens that bound to leave
+    # room for rough_bounds' scalar radius certificate on remote uncertainty;
+    # correctness does not depend on rounding in the radius accessor.
+    A_mag_norm = _nonneg_norms_up(_sup_abs_matrix(Ai))[2]
+    A_mid_norm = _nonneg_norms_up(abs.(A_mid))[2]
+    A_rad_norm = _nonneg_norms_up(radius.(Ai))[2]
+    (isfinite(A_mag_norm) && isfinite(A_mid_norm) && isfinite(A_rad_norm)) ||
+        throw(VeigsRoughBoundError("veigs: could not obtain a finite matrix norm bound"))
+    A_inf_norm = max(A_mag_norm, sup(interval(A_mid_norm) + interval(A_rad_norm)))
+    isfinite(A_inf_norm) ||
+        throw(VeigsRoughBoundError("veigs: could not obtain a finite matrix norm bound"))
+    lambda_rough_max = sup(interval(A_inf_norm) / interval(λ_B_min))
+    isfinite(lambda_rough_max) ||
+        throw(VeigsRoughBoundError("veigs: could not obtain a finite global spectral bound"))
     lambda_rough_min = -lambda_rough_max
 
     # ---- Initial direction flags ----------------------------------------
@@ -446,7 +458,14 @@ function _veigs_eig_local_bound(Ai::AbstractMatrix{<:Interval},
             # O(nnz) sparse interval allocation. The `+ ΔM` form below
             # likewise replaces `.- (.-ΔM)`, exact in interval arithmetic.
             residual_inf = _nonneg_norms_up(_sup_abs_matrix(ΔM))[2]
-            err_est = sup(interval(n) * interval(residual_inf) / interval(λ_B_min))
+            isfinite(residual_inf) ||
+                throw(VeigsRoughBoundError("veigs: nonfinite right residual norm"))
+            # The exact residual is symmetric even if its interval
+            # enclosure is not, so its spectral norm is bounded by the
+            # enclosure's induced infinity norm without an n factor.
+            err_est = sup(interval(residual_inf) / interval(λ_B_min))
+            isfinite(err_est) ||
+                throw(VeigsRoughBoundError("veigs: nonfinite right residual bound"))
             gap_right = (1 - _VEIGS_LAMBDA_RATIO) * (eig_next - eig_list[s])
             if err_est > gap_right
                 while true
@@ -496,7 +515,12 @@ function _veigs_eig_local_bound(Ai::AbstractMatrix{<:Interval},
             global_r   = 1
         else
             residual_inf = _nonneg_norms_up(_sup_abs_matrix(ΔM))[2]
-            err_est = sup(interval(n) * interval(residual_inf) / interval(λ_B_min))
+            isfinite(residual_inf) ||
+                throw(VeigsRoughBoundError("veigs: nonfinite left residual norm"))
+            # Bound the symmetric exact residual, as on the right side.
+            err_est = sup(interval(residual_inf) / interval(λ_B_min))
+            isfinite(err_est) ||
+                throw(VeigsRoughBoundError("veigs: nonfinite left residual bound"))
             gap_left = (1 - _VEIGS_LAMBDA_RATIO) * (eig_list[r] - eig_pre)
             if err_est > gap_left
                 while true

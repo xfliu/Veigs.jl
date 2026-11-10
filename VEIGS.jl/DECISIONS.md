@@ -131,6 +131,40 @@ Detected at entry by `any(!isfinite, mid.(M))` so the rest of the routine doesn'
 
 ## Per-iteration journal
 
+### Norm-bound regression fixes — 2026-11-10
+
+The dimension multipliers imported from MATLAB `fb15dd6` are unnecessary
+for symmetric matrices and can prevent the local halving search from
+finding a separator. For example, uncertainty only in the first diagonal
+entry of `diag([0..2, 10, 11.2])` must leave the second eigenvalue exactly
+10. Multiplying the residual bound by three makes the search reject this
+case; reflecting the spectrum produces the corresponding left-side failure.
+
+Remove the multipliers while retaining upward-rounded induced infinity
+norms and interval division by the verified positive lower bound for B.
+The exact residual is symmetric even when its interval enclosure is not:
+its spectral norm is at most its induced infinity norm, which is bounded
+by the maximum row sum of the enclosure's entry magnitudes. For the global
+search, retain this rigorous magnitude bound and optionally widen it with
+the upward-added midpoint and radius norm estimates. The magnitude bound
+certifies correctness independently of the radius accessor's rounding;
+the widening leaves search room for Julia's scalar radius PD certificate
+when uncertainty is concentrated on a remote row.
+
+Reject nonfinite rough-search endpoints, candidates, and computed driver
+bounds explicitly. Form the initial search step by dividing endpoints
+before subtraction, avoiding an overflowing difference of finite values.
+The PD helper now computes `sqrt(a)*sqrt(b)` with interval rounding rather
+than `sqrt(a*b)`, so finite geometric norm bounds do not overflow merely
+because their squared value exceeds Float64. Nonfinite intermediate PD
+quantities fail closed before becoming invalid scalar intervals.
+
+Regressions cover both separator directions, nonfinite search parameters,
+overflowing candidates, geometric norm bounds at extreme scales, and
+`A=2^1023 I`, `B=4I` with exact eigenvalues `2^1021` for both smallest and
+largest selectors. These changes supersede the dimension-factor parity
+choice recorded in the synchronization entry below.
+
 ### Upstream synchronization — 2026-11-10
 
 Reviewed `yuuka-math/veigs` from `6556d39a0d9819bb172d232062b698aa76e420f6`
