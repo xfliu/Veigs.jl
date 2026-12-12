@@ -90,7 +90,16 @@ function _veigs_dispatch(A::AbstractMatrix, B::AbstractMatrix,
     # ---- Approximate eigenvalues / eigenvectors --------------------------
     # Run *before* interval promotion so we can keep `A`, `B` sparse for the
     # KrylovKit shift-invert path.
-    eig_list, V = _approx_eig(A, B, num_eigs, sigma_norm, sigma_value, sigma_is_numeric)
+    # Compute a few more approximate eigenpairs than requested (audit F8). The
+    # cluster at the edge of the requested range needs the next approximate
+    # eigenvalue to place its separator in a real gap; without it the driver
+    # falls back to the heuristic 1.01·λ̃_s, which lies past the next
+    # eigenvalue whenever the relative gap is below 1 %, and the certified
+    # count then exceeds the approximations (VeigsClusterTooLargeError) or the
+    # Lehmann bound degrades. Certification is unaffected: the extra pairs
+    # only serve as shift locations.
+    num_approx = min(n, num_eigs + max(4, cld(num_eigs, 2)))
+    eig_list, V = _approx_eig(A, B, num_approx, sigma_norm, sigma_value, sigma_is_numeric)
     m = length(eig_list)
 
     # Promote to interval for the verified-bounds work (idempotent if already

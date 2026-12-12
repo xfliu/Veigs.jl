@@ -11,6 +11,7 @@
 using Test, LinearAlgebra, Random
 import Veigs
 using IntervalArithmetic: inf, sup, interval, isequal_interval
+include(joinpath(@__DIR__, "support", "laplacian2d_dumbbell.jl"))
 
 function _hadamard(k)
     H = reshape([1.0], 1, 1)
@@ -99,4 +100,18 @@ _contains(b, x) = inf(b) ≤ x ≤ sup(b)
         @test r == (1, 1, 1, false)
         @test Veigs.inertia === Veigs.verified_inertia
     end
+
+    @testset "F8. veigs: edge separator uses a real gap (dumbbell pairs)" begin
+        K, M, _, _ = laplacian2d_dumbbell(0.05, 1)            # n = 845, sparse
+        ref = sort(eigvals(Symmetric(Matrix(K)), Symmetric(Matrix(M))))
+        for k in (1, 3, 4, 10)
+            lam, ir = Veigs.veigs(K, M, k, :smallestabs)
+            @test first(ir) == 1 && length(ir) ≥ k
+            relw = [(sup(l) - inf(l)) / abs(sup(l)) for l in lam]
+            @test maximum(relw) < 1e-9
+            # float reference eigenvalues lie within 1e-9 relative of each enclosure
+            @test all(inf(lam[j]) - 1e-9 * ref[i] ≤ ref[i] ≤ sup(lam[j]) + 1e-9 * ref[i] for (j, i) in enumerate(ir))
+        end
+    end
 end
+
