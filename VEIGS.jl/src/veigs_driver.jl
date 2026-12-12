@@ -27,6 +27,7 @@
 using LinearAlgebra
 using SparseArrays
 using IntervalArithmetic: Interval, interval, mid, hull, mag, radius, inf, sup
+using Random: MersenneTwister
 import KrylovKit
 
 const _LEGACY_SIGMA = Dict{Symbol,Symbol}(
@@ -299,6 +300,12 @@ _normalize_sigma(::Real) = (:numeric, true)
 
 const _APPROX_EIG_KRYLOV_THRESHOLD = 200
 
+# Deterministic Krylov start vector (audit F9). An unseeded `randn(n)` made the
+# approximate eigenpairs, hence the shift locations, the enclosure widths and
+# occasionally success/failure, differ between runs. A fixed local RNG keeps
+# results reproducible without touching the global RNG state of the caller.
+_krylov_start(n::Int) = randn(MersenneTwister(0x56656967), n)
+
 function _approx_eig(A::AbstractMatrix, B::AbstractMatrix,
                      num_eigs::Int, sigma_norm::Symbol, sigma_value::Float64,
                      sigma_is_numeric::Bool)
@@ -362,7 +369,7 @@ function _try_approx_eig_krylov(A::AbstractMatrix, B::AbstractMatrix,
             M = A_sp - σ * B_sp
             F = lu(M)
             B_dense_op = (B_sp isa SparseMatrixCSC) ? B_sp : sparse(B_sp)
-            x0 = randn(n)
+            x0 = _krylov_start(n)
             μs, Vs, info = KrylovKit.eigsolve(
                 x -> F \ (B_dense_op * x),
                 x0, k, :LM;
@@ -380,7 +387,7 @@ function _try_approx_eig_krylov(A::AbstractMatrix, B::AbstractMatrix,
             # use these symbols on generalized problems anyway). The
             # verified algorithm uses `eig_list` only as approximate
             # starting points; soundness comes from the verified path.
-            x0 = randn(n)
+            x0 = _krylov_start(n)
             which = sigma_norm === :largestreal ? :LR : :LM
             λs, Vs, info = KrylovKit.eigsolve(A_sp, x0, k, which; tol = 1e-10)
             info.converged ≥ k || return nothing

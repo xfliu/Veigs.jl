@@ -8,6 +8,7 @@ IntervalArithmetic = "d1acc4aa-44c8-5952-acd4-ba5d80a2a253"
 KrylovKit = "0b1a1467-8014-51b9-945f-bf0ae24f4b77"
 LDLFactorizations = "40e66cde-538c-5869-a4ad-c39174c6795b"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 
 [compat]
@@ -23,8 +24,7 @@ julia = "1.10"
 
 [extras]
 Ferrite = "c061ca5d-56c9-439f-9c0e-210fe06d3992"
-Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Ferrite", "Random", "Test"]
+test = ["Ferrite", "Test"]

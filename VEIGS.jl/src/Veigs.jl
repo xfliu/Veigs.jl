@@ -133,7 +133,7 @@ const verified_inertia = inertia
 
 export veig, veigs,
        verified_inertia, verified_isspd, verified_ldl, rough_lower, rough_upper,
-       lehmann_behnke, sym_hull, DEFAULT_ISSPD_METHOD,
+       lehmann_behnke, sym_hull, DEFAULT_ISSPD_METHOD, DENSE_FALLBACK_MAX_N,
        VeigsError, VeigsLDLFailureError, VeigsClusterTooLargeError,
        VeigsLehmannBehnkeError, VeigsRoughBoundError, VeigsSizeError
 

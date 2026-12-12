@@ -8,7 +8,7 @@
 # Float64. The eigenvalues of the stored (dense, non-banded) matrix are
 # therefore exactly the entries of D.
 
-using Test, LinearAlgebra, Random
+using Test, LinearAlgebra, Random, SparseArrays
 import Veigs
 using IntervalArithmetic: inf, sup, interval, isequal_interval
 include(joinpath(@__DIR__, "support", "laplacian2d_dumbbell.jl"))
@@ -111,6 +111,31 @@ _contains(b, x) = inf(b) ≤ x ≤ sup(b)
             @test maximum(relw) < 1e-9
             # float reference eigenvalues lie within 1e-9 relative of each enclosure
             @test all(inf(lam[j]) - 1e-9 * ref[i] ≤ ref[i] ≤ sup(lam[j]) + 1e-9 * ref[i] for (j, i) in enumerate(ir))
+        end
+    end
+
+    @testset "F9. veigs is deterministic (fixed Krylov start vector)" begin
+        K, M, _, _ = laplacian2d_dumbbell(0.05, 1)
+        l1, i1 = Veigs.veigs(K, M, 4, :smallestabs)
+        l2, i2 = Veigs.veigs(K, M, 4, :smallestabs)
+        @test i1 == i2
+        @test all(inf(a) == inf(b) && sup(a) == sup(b) for (a, b) in zip(l1, l2))
+    end
+
+    @testset "F10. no silent densification of large sparse input" begin
+        old = Veigs.DENSE_FALLBACK_MAX_N[]
+        try
+            Veigs.DENSE_FALLBACK_MAX_N[] = 10
+            # cycle-graph adjacency (n = 12): zero diagonal, so the first pivot is zero
+            # under ANY ordering and sparse unpivoted LDL must fail; the wrap-around
+            # entry (1,12) keeps it off the tridiagonal path.
+            nC = 12
+            S = sparse(vcat(1:nC-1, 2:nC, 1, nC), vcat(2:nC, 1:nC-1, nC, 1), ones(2nC), nC, nC)
+            @test_throws Veigs.VeigsLDLFailureError Veigs.verified_ldl(S)
+            _, _, _, _, ok = Veigs.verified_ldl(S; ldl_backend = :dense)
+            @test ok
+        finally
+            Veigs.DENSE_FALLBACK_MAX_N[] = old
         end
     end
 end

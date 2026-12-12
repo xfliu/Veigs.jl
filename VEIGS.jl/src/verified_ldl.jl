@@ -26,6 +26,15 @@ using IntervalArithmetic: Interval, interval, radius
 import LDLFactorizations
 
 """
+    DENSE_FALLBACK_MAX_N::Ref{Int}
+
+Largest dimension for which `verified_ldl(...; ldl_backend = :auto)` falls back
+from a failed sparse unpivoted LDLᵀ to dense Bunch–Kaufman. Default 20 000
+(≈ 3.2 GB per dense copy). Above it `VeigsLDLFailureError` is thrown.
+"""
+const DENSE_FALLBACK_MAX_N = Ref{Int}(20_000)
+
+"""
     verified_ldl(M; uplo=:L, ldl_backend=:auto) -> (L, D, p, ΔM, ok)
 
 Factor the *midpoint* of `M` (a real or interval symmetric matrix) into block
@@ -140,6 +149,17 @@ function verified_ldl(M::AbstractMatrix; uplo::Symbol = :L,
         end
     end
 
+    # Dense fallback guard (audit F10). Densifying a large sparse matrix needs
+    # ~10 dense n×n Float64 arrays below (n = 65 025 → ≈ 340 GB) and can exhaust
+    # a shared machine. Fail closed instead; callers who want the dense path
+    # for a large sparse input can request it with `ldl_backend = :dense`.
+    if Mm isa AbstractSparseMatrix && ldl_backend === :auto && n > DENSE_FALLBACK_MAX_N[]
+        throw(VeigsLDLFailureError(
+            "verified_ldl: sparse unpivoted LDLᵀ failed (zero or non-finite pivot) and the " *
+            "dense Bunch–Kaufman fallback is disabled for n = $n > " *
+            "Veigs.DENSE_FALLBACK_MAX_N[] = $(DENSE_FALLBACK_MAX_N[]). Pass " *
+            "ldl_backend = :dense to force it, or raise the limit."))
+    end
     # Densify the midpoint — bunchkaufman is dense-only.
     Mm_dense = Mm isa AbstractSparseMatrix ? Matrix(Mm) : Matrix(Mm)
 
