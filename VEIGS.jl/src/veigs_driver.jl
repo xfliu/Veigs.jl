@@ -38,6 +38,22 @@ const _MODERN_SIGMA = (:largestabs, :smallestabs, :largestreal, :smallestreal)
 
 const _VEIGS_LAMBDA_RATIO = 1.0e-5     # MATLAB default
 const _VEIGS_DO_SHIFT     = true       # Lehmann-Behnke shift on by default
+const _VEIGS_MAX_MERGED_CLUSTER = 30   # adaptive merging stops here (audit F12)
+
+# Extend a cluster boundary over approximate eigenvalues closer than the
+# relative clustering threshold.
+function _absorb_right(eig_list, s::Int, m::Int)
+    while s < m && eig_list[s] > eig_list[s+1] - _VEIGS_LAMBDA_RATIO * abs(eig_list[s+1])
+        s += 1
+    end
+    return s
+end
+function _absorb_left(eig_list, r::Int)
+    while r > 1 && eig_list[r] < eig_list[r-1] + _VEIGS_LAMBDA_RATIO * abs(eig_list[r-1])
+        r -= 1
+    end
+    return r
+end
 
 # ---- Public entry points ---------------------------------------------------
 
@@ -452,36 +468,38 @@ function _veigs_eig_local_bound(Ai::AbstractMatrix{<:Interval},
     s = ind
 
     # ---- Right (upper) verification --------------------------------------
+    # Adaptive merging (audit F12): if no separator can be certified in the
+    # gap after λ̃_s (the certified residual bound exceeds the gap), the next
+    # approximate eigenvalue joins the cluster and the shift moves to the
+    # following gap, up to _VEIGS_MAX_MERGED_CLUSTER members. Previously the
+    # driver raised an error here (e.g. P1 FEM, n = 65 025, double eigenvalue
+    # split by the mesh just above the clustering threshold).
     if direction_right
-        while s < m && eig_list[s] > eig_list[s+1] - _VEIGS_LAMBDA_RATIO * abs(eig_list[s+1])
-            s += 1
-        end
-        eig_next = s == m ? eig_list[s] + abs(eig_list[s]) * 0.01 : eig_list[s+1]
-        λ = _VEIGS_LAMBDA_RATIO * eig_list[s] + (1 - _VEIGS_LAMBDA_RATIO) * eig_next
+        s = _absorb_right(eig_list, s, m)
+        while true
+            eig_next = s == m ? eig_list[s] + abs(eig_list[s]) * 0.01 : eig_list[s+1]
+            λ = _VEIGS_LAMBDA_RATIO * eig_list[s] + (1 - _VEIGS_LAMBDA_RATIO) * eig_next
 
-        Mi = Ai .- interval(λ) .* Bi
-        L, D, p, ΔM, ok = verified_ldl(Mi)
-        ok || throw(VeigsLDLFailureError("veigs: midpoint LDL failed at λ = $λ (right)"))
-        (neg, _, zer, F_unc) = inertia(D)
-        # Partial counts are not a certificate (audit F2): fail closed.
-        F_unc && throw(VeigsLDLFailureError(
-            "veigs: inertia of the LDL factor at λ = $λ is undecidable (right)"))
+            Mi = Ai .- interval(λ) .* Bi
+            L, D, p, ΔM, ok = verified_ldl(Mi)
+            ok || throw(VeigsLDLFailureError("veigs: midpoint LDL failed at λ = $λ (right)"))
+            (neg, _, zer, F_unc) = inertia(D)
+            # Partial counts are not a certificate (audit F2): fail closed.
+            F_unc && throw(VeigsLDLFailureError(
+                "veigs: inertia of the LDL factor at λ = $λ is undecidable (right)"))
 
-        if (neg + zer) == n
-            SIGMA_max    = true
-            s            = m
-            global_sigma = rough_upper(Ai, Bi, eig_list[s], lambda_rough_max)
-            global_s     = n
-        else
-            # `mag(-x) = mag(x)` so we can drop the negation here, saving an
-            # O(nnz) sparse interval allocation. The `+ ΔM` form below
-            # likewise replaces `.- (.-ΔM)`, exact in interval arithmetic.
+            if (neg + zer) == n
+                SIGMA_max    = true
+                s            = m
+                global_sigma = rough_upper(Ai, Bi, eig_list[s], lambda_rough_max)
+                global_s     = n
+                break
+            end
+            # `mag(-x) = mag(x)`; the exact residual is symmetric, so its
+            # spectral norm is bounded by the enclosure's ∞-norm.
             residual_inf = _nonneg_norms_up(_sup_abs_matrix(ΔM))[2]
             isfinite(residual_inf) ||
                 throw(VeigsRoughBoundError("veigs: nonfinite right residual norm"))
-            # The exact residual is symmetric even if its interval
-            # enclosure is not, so its spectral norm is bounded by the
-            # enclosure's induced infinity norm without an n factor.
             err_est = sup(interval(residual_inf) / interval(λ_B_min))
             isfinite(err_est) ||
                 throw(VeigsRoughBoundError("veigs: nonfinite right residual bound"))
@@ -490,55 +508,55 @@ function _veigs_eig_local_bound(Ai::AbstractMatrix{<:Interval},
                 while true
                     err_test = err_est / 2
                     tmp = interval(err_test) .* Bi .+ ΔM
-                    if !verified_isspd(sym_hull(tmp))
-                        break
-                    end
+                    verified_isspd(sym_hull(tmp)) || break
                     err_est = err_test
                 end
             end
-            is_pos = err_est ≤ gap_right
-            if !is_pos
-                if neg == 1
-                    SIGMA_min = true
-                    r = 1
-                    global_rho = rough_lower(Ai, Bi, eig_list[r], lambda_rough_min)
-                    global_r   = 1
-                else
-                    error("veigs: LDL failed to find lower bound for eigenvalue λ_{$(s+1)}")
-                end
-            else
+            if err_est ≤ gap_right
                 global_s     = neg
                 global_sigma = inf(interval(λ) - interval(err_est))
+                break
             end
+            if neg == 1
+                SIGMA_min = true
+                r = 1
+                global_rho = rough_lower(Ai, Bi, eig_list[r], lambda_rough_min)
+                global_r   = 1
+                break
+            end
+            if s < m && (s - r + 1) < _VEIGS_MAX_MERGED_CLUSTER
+                s = _absorb_right(eig_list, s + 1, m)
+                continue
+            end
+            error("veigs: no certifiable separator after eigenvalue λ_$(s) " *
+                  "(residual bound exceeds the spectral gap; cluster r:s = $(r):$(s))")
         end
     end
 
     # ---- Left (lower) verification ---------------------------------------
     if direction_left
-        r = ind
-        while r > 1 && eig_list[r] < eig_list[r-1] + _VEIGS_LAMBDA_RATIO * abs(eig_list[r-1])
-            r -= 1
-        end
-        eig_pre = r == 1 ? eig_list[r] - abs(eig_list[r]) * 0.01 : eig_list[r-1]
-        λ = _VEIGS_LAMBDA_RATIO * eig_list[r] + (1 - _VEIGS_LAMBDA_RATIO) * eig_pre
+        r = _absorb_left(eig_list, ind)
+        while true
+            eig_pre = r == 1 ? eig_list[r] - abs(eig_list[r]) * 0.01 : eig_list[r-1]
+            λ = _VEIGS_LAMBDA_RATIO * eig_list[r] + (1 - _VEIGS_LAMBDA_RATIO) * eig_pre
 
-        Mi = Ai .- interval(λ) .* Bi
-        L, D, p, ΔM, ok = verified_ldl(Mi)
-        ok || throw(VeigsLDLFailureError("veigs: midpoint LDL failed at λ = $λ (left)"))
-        (neg, _, _, F_unc) = inertia(D)
-        F_unc && throw(VeigsLDLFailureError(
-            "veigs: inertia of the LDL factor at λ = $λ is undecidable (left)"))
+            Mi = Ai .- interval(λ) .* Bi
+            L, D, p, ΔM, ok = verified_ldl(Mi)
+            ok || throw(VeigsLDLFailureError("veigs: midpoint LDL failed at λ = $λ (left)"))
+            (neg, _, _, F_unc) = inertia(D)
+            F_unc && throw(VeigsLDLFailureError(
+                "veigs: inertia of the LDL factor at λ = $λ is undecidable (left)"))
 
-        if neg == 0
-            SIGMA_min = true
-            r = 1
-            global_rho = rough_lower(Ai, Bi, eig_list[r], lambda_rough_min)
-            global_r   = 1
-        else
+            if neg == 0
+                SIGMA_min = true
+                r = 1
+                global_rho = rough_lower(Ai, Bi, eig_list[r], lambda_rough_min)
+                global_r   = 1
+                break
+            end
             residual_inf = _nonneg_norms_up(_sup_abs_matrix(ΔM))[2]
             isfinite(residual_inf) ||
                 throw(VeigsRoughBoundError("veigs: nonfinite left residual norm"))
-            # Bound the symmetric exact residual, as on the right side.
             err_est = sup(interval(residual_inf) / interval(λ_B_min))
             isfinite(err_est) ||
                 throw(VeigsRoughBoundError("veigs: nonfinite left residual bound"))
@@ -547,26 +565,28 @@ function _veigs_eig_local_bound(Ai::AbstractMatrix{<:Interval},
                 while true
                     err_test = err_est / 2
                     tmp = interval(err_test) .* Bi .- ΔM
-                    if !verified_isspd(sym_hull(tmp))
-                        break
-                    end
+                    verified_isspd(sym_hull(tmp)) || break
                     err_est = err_test
                 end
             end
-            is_pos = err_est ≤ gap_left
-            if !is_pos
-                if neg == n - 1
-                    SIGMA_max    = true
-                    s            = m
-                    global_sigma = rough_upper(Ai, Bi, eig_list[s], lambda_rough_max)
-                    global_s     = n
-                else
-                    error("veigs: LDL failed to find upper bound for eigenvalue λ_{$(r-1)}")
-                end
-            else
+            if err_est ≤ gap_left
                 global_r   = neg + 1
                 global_rho = sup(interval(λ) + interval(err_est))
+                break
             end
+            if neg == n - 1
+                SIGMA_max    = true
+                s            = m
+                global_sigma = rough_upper(Ai, Bi, eig_list[s], lambda_rough_max)
+                global_s     = n
+                break
+            end
+            if r > 1 && (s - r + 1) < _VEIGS_MAX_MERGED_CLUSTER
+                r = _absorb_left(eig_list, r - 1)
+                continue
+            end
+            error("veigs: no certifiable separator before eigenvalue λ_$(r) " *
+                  "(residual bound exceeds the spectral gap; cluster r:s = $(r):$(s))")
         end
     end
 

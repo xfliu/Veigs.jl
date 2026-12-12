@@ -138,5 +138,22 @@ _contains(b, x) = inf(b) ≤ x ≤ sup(b)
             Veigs.DENSE_FALLBACK_MAX_N[] = old
         end
     end
+
+    @testset "F12. veigs merges a pair whose gap is below the certifiable residual" begin
+        # Pair 2, 2(1+2e-5): relative gap just above the clustering threshold 1e-5,
+        # but B carries an interval radius 1e-4, so no separator can be certified
+        # inside the pair. The driver must merge and still enclose, for EVERY
+        # b ∈ [1-1e-4, 1+1e-4], the eigenvalue d_i / b.
+        n = 300
+        d = vcat([1.0, 2.0, 2.0 * (1 + 2e-5)], collect(3.0:1.0:Float64(n - 1)))
+        A = spdiagm(0 => d)
+        ρB = 1e-4
+        B = spdiagm(0 => [interval(1 - ρB, 1 + ρB) for _ in 1:n])
+        lam, ir = Veigs.veigs(A, B, 3, :smallestabs)
+        @test first(ir) == 1 && last(ir) ≥ 3
+        for (j, i) in enumerate(ir)
+            @test inf(lam[j]) ≤ d[i] / (1 + ρB) && d[i] / (1 - ρB) ≤ sup(lam[j])
+        end
+    end
 end
 
