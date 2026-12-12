@@ -332,6 +332,12 @@ function _approx_eig(A::AbstractMatrix, B::AbstractMatrix,
     if use_krylov
         result = _try_approx_eig_krylov(A, B, num_eigs, sigma_norm, sigma_value, sigma_is_numeric)
         result === nothing || return result
+        # Dense fallback guard (audit F13): `eigen` of a densified n×n pencil
+        # needs several dense copies (n = 10⁵ → hundreds of GB). Fail closed.
+        n > DENSE_FALLBACK_MAX_N[] && throw(VeigsRoughBoundError(
+            "veigs: the sparse approximate eigensolve did not converge and the dense " *
+            "fallback is disabled for n = $n > Veigs.DENSE_FALLBACK_MAX_N[] = " *
+            "$(DENSE_FALLBACK_MAX_N[])"))
     end
     return _approx_eig_dense(A, B)
 end
@@ -386,12 +392,22 @@ function _try_approx_eig_krylov(A::AbstractMatrix, B::AbstractMatrix,
             F = lu(M)
             B_dense_op = (B_sp isa SparseMatrixCSC) ? B_sp : sparse(B_sp)
             x0 = _krylov_start(n)
-            μs, Vs, info = KrylovKit.eigsolve(
-                x -> F \ (B_dense_op * x),
-                x0, k, :LM;
-                tol = 1e-10,
-                maxiter = 500,
-            )
+            op = x -> F \ (B_dense_op * x)
+            μs, Vs, info = KrylovKit.eigsolve(op, x0, k, :LM; tol = 1e-10, maxiter = 500)
+            # KrylovKit's `tol` is an absolute residual tolerance. Under
+            # shift-invert the operator's eigenvalues are 1/(λ - σ), which
+            # reach 10⁷–10⁹ for stiffness/mass pencils, so 1e-10 can be
+            # unreachable (audit F13). Retry once with a tolerance relative to
+            # the largest Ritz value and a larger Krylov space. The pairs only
+            # locate shifts; certification does not depend on their accuracy.
+            if info.converged < k && !isempty(μs)
+                scale = maximum(abs, μs)
+                if isfinite(scale) && scale > 1
+                    μs, Vs, info = KrylovKit.eigsolve(op, x0, k, :LM;
+                        tol = 1e-10 * scale, maxiter = 500,
+                        krylovdim = max(30, 2k + 10))
+                end
+            end
             info.converged ≥ k || return nothing
             μ_real = real.(μs[1:k])
             λ_real = σ .+ 1.0 ./ μ_real

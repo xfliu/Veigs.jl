@@ -155,5 +155,19 @@ _contains(b, x) = inf(b) ≤ x ≤ sup(b)
             @test inf(lam[j]) ≤ d[i] / (1 + ρB) && d[i] / (1 - ρB) ≤ sup(lam[j])
         end
     end
+
+    @testset "F13. shift-invert Krylov converges for a stiffness/mass pencil" begin
+        # Under shift-invert the Ritz values are 1/λ ≈ 1e7 here; with an
+        # absolute tolerance of 1e-10 the solve used to fail and veigs fell
+        # back to a dense eigensolve of the whole pencil.
+        n = 10_000
+        K = spdiagm(-1 => fill(-1.0, n - 1), 0 => fill(2.0, n), 1 => fill(-1.0, n - 1))
+        M = spdiagm(-1 => fill(1.0 / 6, n - 1), 0 => fill(4.0 / 6, n), 1 => fill(1.0 / 6, n - 1))
+        res = Veigs._try_approx_eig_krylov(K, M, 14, :smallestabs, NaN, false)
+        @test res !== nothing
+        θ = (1:14) .* π ./ (n + 1)
+        λ = (2 .- 2 .* cos.(θ)) ./ ((4 .+ 2 .* cos.(θ)) ./ 6)
+        @test res !== nothing && maximum(abs.(res[1] .- λ) ./ λ) < 1e-6
+    end
 end
 
