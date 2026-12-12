@@ -262,4 +262,27 @@ _contains(b, x) = inf(b) ≤ x ≤ sup(b)
         @test nrm(100_000) ≤ 100 * eps() * 4
         @test nrm(100_000) ≤ 10 * nrm(1_000)      # γ_{3n} gave a factor ≈ 100 here
     end
+    @testset "F11: sparse :largestabs / :largestreal use B" begin
+        # A = diag(i − 0.7n) + coupling, B = diag(1 + i/n) + coupling: the
+        # generalized eigenvalues are ≈ (i − 0.7n)/(1 + i/n), far from those
+        # of A alone (B ignored gave λ_max ≈ 0.3n instead of ≈ 0.15n), and
+        # the largest |λ| is at the bottom of the spectrum.
+        n = 300
+        A = spdiagm(-1 => fill(0.1, n - 1), 0 => collect(1.0:n) .- 0.7n, 1 => fill(0.1, n - 1))
+        B = spdiagm(-1 => fill(0.05, n - 1), 0 => 1 .+ collect(1.0:n) ./ n, 1 => fill(0.05, n - 1))
+        ref = eigvals(Symmetric(Matrix(A)), Symmetric(Matrix(B)))
+        for sigma in (:largestabs, :largestreal)
+            approx = Veigs._try_approx_eig_krylov(A, B, 3, sigma, 0.0, false)
+            @test approx !== nothing
+            λa, Va = approx
+            want = sigma === :largestreal ? ref[end-2:end] : ref[1:3]
+            @test isapprox(sort(λa), sort(want); rtol = 1e-8)
+            @test isapprox(Va' * B * Va, I; atol = 1e-8)        # B-orthonormal
+            λ_int, ind = veigs(A, B, 3, sigma)
+            @test length(ind) ≥ 3
+            @test sigma === :largestreal ? last(ind) == n : first(ind) == 1
+            @test all(inf(λ_int[j]) - 1e-9 * abs(ref[i]) ≤ ref[i] ≤ sup(λ_int[j]) + 1e-9 * abs(ref[i])
+                      for (j, i) in enumerate(ind))
+        end
+    end
 end

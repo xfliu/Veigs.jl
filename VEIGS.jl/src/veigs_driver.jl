@@ -422,18 +422,36 @@ function _try_approx_eig_krylov(A::AbstractMatrix, B::AbstractMatrix,
             λ_real = σ .+ 1.0 ./ μ_real
             V_real = reduce(hcat, real.(Vs[1:k]))
         else
-            # Plain Arnoldi on the operator x ↦ A·x. Generalized form is
-            # only meaningful with B ≠ I when shift-invert is active, so
-            # for the largest-eigenvalue cases we ignore B (callers rarely
-            # use these symbols on generalized problems anyway). The
-            # verified algorithm uses `eig_list` only as approximate
-            # starting points; soundness comes from the verified path.
+            # Largest-* (audit F11): the generalized problem A x = λ B x. The
+            # old code ran Arnoldi on A alone and ignored B, so for B ≠ I the
+            # pairs were those of the wrong problem (the verified path then
+            # either failed or certified eigenvalues other than the requested
+            # ones). With the sparse Cholesky factorization B = PᵀLLᵀP
+            # (F.PtL = PᵀL, F.UP = LᵀP) the pencil is congruent to the
+            # symmetric C = (PᵀL)⁻¹ A (LᵀP)⁻¹: C y = λ y ⟺ A x = λ B x with
+            # x = (LᵀP)⁻¹ y, and orthonormal y give B-orthonormal x, as in the
+            # dense path. B is symmetric positive definite by assumption; a
+            # failed factorization returns `nothing` (dense fallback / error).
+            F = cholesky(Symmetric(B_sp))
+            PtL, UP = F.PtL, F.UP
+            op = y -> PtL \ (A_sp * (UP \ y))
             x0 = _krylov_start(n)
             which = sigma_norm === :largestreal ? :LR : :LM
-            λs, Vs, info = KrylovKit.eigsolve(A_sp, x0, k, which; tol = 1e-10)
+            λs, Ys, info = KrylovKit.eigsolve(op, x0, k, which;
+                                              tol = 1e-10, ishermitian = true)
+            # Same absolute-tolerance problem as under shift-invert (F13): the
+            # largest eigenvalues of FEM pencils reach 10⁶–10⁹.
+            if info.converged < k && !isempty(λs)
+                scale = maximum(abs, λs)
+                if isfinite(scale) && scale > 1
+                    λs, Ys, info = KrylovKit.eigsolve(op, x0, k, which;
+                        tol = 1e-10 * scale, ishermitian = true, maxiter = 500,
+                        krylovdim = max(30, 2k + 10))
+                end
+            end
             info.converged ≥ k || return nothing
             λ_real = real.(λs[1:k])
-            V_real = reduce(hcat, real.(Vs[1:k]))
+            V_real = reduce(hcat, [UP \ real.(y) for y in Ys[1:k]])
         end
 
         perm = sortperm(λ_real)
