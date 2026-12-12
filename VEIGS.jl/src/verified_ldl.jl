@@ -351,11 +351,18 @@ function _verified_ldl_tridiag(Mi::AbstractMatrix, Mm::AbstractMatrix, n::Int)
     # The only nonzero L[i,k] are k = i (= 1) and k = i − 1 (= e_{i-1}).
     #
     # Wilkinson per-entry bound (Higham §10):
-    #     |fl(L D Lᵀ) − exact|_{ij} ≤ γ_{3n} · (|L| |D| |Lᵀ|)_{ij}
-    # which is the same closed form with absolute values.
+    #     |fl(L D Lᵀ) − exact|_{ij} ≤ γ_t · (|L| |D| |Lᵀ|)_{ij}
+    # with t the number of roundings per entry; same closed form with absolute values.
+    # Each entry of L·D·Lᵀ is a sum of at most two terms, each a product of
+    # three factors, evaluated below as `recon += Lik * D * Ljk` starting from
+    # 0.0: the rounding error is at most γ₃·babs (exact babs). `babs` and
+    # `γ * babs` are themselves evaluated in round-to-nearest, which can lose
+    # a factor (1 − γ₃)(1 − u); γ₆ ≥ γ₃ / ((1 − γ₃)(1 − u)) covers both. The
+    # constant does not depend on n (it was γ_{3n}, which overestimated the
+    # residual by a factor ≈ n/2 and made separators fail at n = 10⁶).
     u   = eps(Float64) / 2
-    k_w = 3 * n
-    γ   = k_w * u >= 1.0 ? Inf : k_w * u / (1 - k_w * u)
+    k_w = 6
+    γ   = k_w * u / (1 - k_w * u)
 
     function L_at(i, k)
         i == k && return 1.0
@@ -454,8 +461,17 @@ function _verified_ldl_sparse_nopivot(M::AbstractMatrix, Mm::SparseMatrixCSC,
     abs_D  = Diagonal(abs.(d))
     LD_abs = abs_L * abs_D
     B_round = LD_abs * transpose(abs_L)
+    # Entry (i, j) of fl(L · fl(D·Lᵀ)) is a dot product of length t ≤ c, the
+    # largest number of nonzeros in a row of L (unit diagonal included), of
+    # factors carrying one earlier rounding, so its error is at most
+    # γ_{c+1}·(|L|·|D|·|Lᵀ|)_ij whatever the summation order (Higham, Thm 3.5).
+    # `B_round` is evaluated in round-to-nearest with the same structure
+    # (relative loss ≤ γ_{c+1}), followed by one scaling and one addition
+    # below; γ_{2c+4} ≥ γ_{c+1} / ((1 − γ_{c+1})(1 − u)²) covers both. This
+    # replaces the n-dependent γ_{3n}, which overestimated ΔM by ≈ 3n/(2c).
     u  = eps(Float64) / 2
-    kw = 3 * n
+    c_row = maximum(diff(SparseArrays.getcolptr(sparse(transpose(L)))); init = 1)
+    kw = 2 * c_row + 4
     γ  = kw * u >= 1.0 ? Inf : kw * u / (1 - kw * u)
     B_round = γ .* B_round
 
@@ -463,8 +479,9 @@ function _verified_ldl_sparse_nopivot(M::AbstractMatrix, Mm::SparseMatrixCSC,
     Mm_perm = Mm[p, p]
     ΔM_mid  = Mm_perm - recon_f
 
-    # Float-subtraction rounding bound (entry-wise): u·(|a| + |b|).
-    sub_slack = u .* (abs.(Mm_perm) .+ abs.(recon_f))
+    # Float-subtraction rounding bound (entry-wise): u·(|a| + |b|), evaluated
+    # in round-to-nearest; the factor 2u covers the (1 − u)² loss.
+    sub_slack = (2u) .* (abs.(Mm_perm) .+ abs.(recon_f))
     ΔM_rad    = B_round + sub_slack
 
     if is_interval_input
@@ -480,6 +497,9 @@ function _verified_ldl_sparse_nopivot(M::AbstractMatrix, Mm::SparseMatrixCSC,
         end
         ΔM_rad = ΔM_rad + Mr_perm
     end
+    # The sums of nonnegative radii above were rounded to nearest (at most two
+    # additions after the scaled terms); (1 + 4u)(1 − u)³ ≥ 1.
+    ΔM_rad = ΔM_rad .* (1 + 4u)
 
     # Pack as SparseMatrixCSC{Interval{Float64}} via outward-rounded
     # addition. The result's pattern is the union of (Mm_perm, recon_f,

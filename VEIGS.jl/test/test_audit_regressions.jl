@@ -233,4 +233,33 @@ _contains(b, x) = inf(b) ≤ x ≤ sup(b)
         @test inf(rq) ≤ exact ≤ sup(rq)
         @test sup(rq) - inf(rq) ≤ 1e-10 * abs(exact)
     end
+
+    @testset "verified_ldl residual constants are n-independent and still enclose M - LDLᵀ" begin
+        tri(n, a, b) = spdiagm(-1 => fill(b, n - 1), 0 => fill(a, n), 1 => fill(b, n - 1))
+        lap2(N) = (T = tri(N, 2.0, -1.0); Id = sparse(1.0I, N, N); kron(T, Id) + kron(Id, T))
+        cases = (("tridiagonal", tri(60, 2.0, -1.0) - 0.0137 * tri(60, 4 / 6, 1 / 6)),
+                 ("sparse", lap2(9) - 1.2345 * sparse(1.0I, 81, 81)))
+        for (label, Mf) in cases, input in (:point, :interval)
+            Mi = input === :point ? interval.(Mf) :
+                 SparseArrays.sparse(findnz(Mf)[1], findnz(Mf)[2],
+                                     [interval(prevfloat(x, 3), nextfloat(x, 3)) for x in findnz(Mf)[3]], size(Mf)...)
+            L, D, pp, ΔM, ok = Veigs.verified_ldl(Mi)
+            @test ok
+            LB = BigFloat.(Matrix(L)); DB = BigFloat.(Matrix(D))
+            R = LB * DB * transpose(LB)
+            Dm = Matrix(ΔM)[pp, pp]
+            for P in (input === :point ? (Mf,) : (inf.(Mi), sup.(Mi), Mf))
+                E = BigFloat.(Matrix(P))[pp, pp] - R
+                @test all(inf.(Dm) .≤ E .≤ sup.(Dm))
+            end
+        end
+        # scale: the residual enclosure of the 1D pencil does not grow with n
+        function nrm(n)
+            M = interval.(tri(n, 2.0, -1.0) - 1e-9 * tri(n, 4 / 6, 1 / 6))
+            ΔM = Veigs.verified_ldl(M)[4]
+            return Veigs._nonneg_norms_up(Veigs._sup_abs_matrix(ΔM))[2]
+        end
+        @test nrm(100_000) ≤ 100 * eps() * 4
+        @test nrm(100_000) ≤ 10 * nrm(1_000)      # γ_{3n} gave a factor ≈ 100 here
+    end
 end
