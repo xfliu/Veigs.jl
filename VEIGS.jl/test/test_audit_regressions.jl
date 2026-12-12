@@ -182,5 +182,18 @@ _contains(b, x) = inf(b) ≤ x ≤ sup(b)
             Veigs.DENSE_FALLBACK_MAX_N[] = old
         end
     end
+
+    @testset "veigs(...; outer_matmul = :tight) is sound and not wider than :fast" begin
+        K, M, _, _ = laplacian2d_dumbbell(0.05, 1)
+        ref = sort(eigvals(Symmetric(Matrix(K)), Symmetric(Matrix(M))))
+        lf, irf = Veigs.veigs(K, M, 4, :smallestabs)
+        lt, irt = Veigs.veigs(K, M, 4, :smallestabs; outer_matmul = :tight)
+        @test irf == irt
+        for (j, i) in enumerate(irt)
+            @test inf(lt[j]) - 1e-9 * ref[i] ≤ ref[i] ≤ sup(lt[j]) + 1e-9 * ref[i]
+            @test sup(lt[j]) - inf(lt[j]) ≤ (sup(lf[j]) - inf(lf[j])) * (1 + 1e-6)
+        end
+        @test_throws ArgumentError Veigs.veigs(K, M, 1, :smallestabs; outer_matmul = :exact)
+    end
 end
 

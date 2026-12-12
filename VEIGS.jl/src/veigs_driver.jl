@@ -72,29 +72,38 @@ eigenproblem `A x = λ B x`, selected by `sigma`.
 returned `lambda` and `ind_range` may include extra eigenvalues if a
 cluster reaches outward; this matches MATLAB behavior.
 
+Keyword `outer_matmul = :fast | :tight` selects how the n×m products of the
+Lehmann–Goerisch step are enclosed (see [`lehmann_behnke`](@ref)): `:fast`
+uses floating-point products with a worst-case γ_k bound, `:tight` uses
+directed-rounding interval products (narrower, slower).
+
 `B` must be positive definite (interval PD allowed). Throws
 `VeigsRoughBoundError` if a positive finite lower bound for `B` cannot be
 certified at the input scale.
 """
-veigs(A::AbstractMatrix, B::AbstractMatrix) = _veigs_dispatch(A, B, 1, :largestabs)
+veigs(A::AbstractMatrix, B::AbstractMatrix; outer_matmul::Symbol = :fast) =
+    _veigs_dispatch(A, B, 1, :largestabs; outer_matmul)
 
-function veigs(A::AbstractMatrix, B::AbstractMatrix, k::Integer)
-    return _veigs_dispatch(A, B, Int(k), :largestabs)
+function veigs(A::AbstractMatrix, B::AbstractMatrix, k::Integer; outer_matmul::Symbol = :fast)
+    return _veigs_dispatch(A, B, Int(k), :largestabs; outer_matmul)
 end
 
-function veigs(A::AbstractMatrix, B::AbstractMatrix, sigma::Union{Symbol,AbstractString,Real})
-    return _veigs_dispatch(A, B, 1, sigma)
+function veigs(A::AbstractMatrix, B::AbstractMatrix, sigma::Union{Symbol,AbstractString,Real};
+               outer_matmul::Symbol = :fast)
+    return _veigs_dispatch(A, B, 1, sigma; outer_matmul)
 end
 
 function veigs(A::AbstractMatrix, B::AbstractMatrix, k::Integer,
-               sigma::Union{Symbol,AbstractString,Real})
-    return _veigs_dispatch(A, B, Int(k), sigma)
+               sigma::Union{Symbol,AbstractString,Real}; outer_matmul::Symbol = :fast)
+    return _veigs_dispatch(A, B, Int(k), sigma; outer_matmul)
 end
 
 # ---- Core dispatch ---------------------------------------------------------
 
 function _veigs_dispatch(A::AbstractMatrix, B::AbstractMatrix,
-                         num_eigs::Int, sigma_in)
+                         num_eigs::Int, sigma_in; outer_matmul::Symbol = :fast)
+    outer_matmul ∈ (:fast, :tight) ||
+        throw(ArgumentError("veigs: outer_matmul must be :fast or :tight, got $outer_matmul"))
     n = size(A, 1)
     n == size(A, 2) || throw(VeigsSizeError("veigs: A must be square"))
     size(B) == size(A) || throw(VeigsSizeError("veigs: A and B must have the same shape"))
@@ -224,7 +233,7 @@ function _veigs_dispatch(A::AbstractMatrix, B::AbstractMatrix,
             (loc_lambda, loc_lir, loc_gir) = _veigs_eig_local_bound(
                 Ai, Bi, eig_list, V, ind, rough,
                 global_r, global_s, global_rho, global_sigma,
-                SIGMA_min, SIGMA_max, direction_left, direction_right)
+                SIGMA_min, SIGMA_max, direction_left, direction_right; outer_matmul)
             append!(lambda, loc_lambda)
             ind_range = collect(loc_gir)
             local_ind_range = collect(loc_lir)
@@ -241,7 +250,7 @@ function _veigs_dispatch(A::AbstractMatrix, B::AbstractMatrix,
                 (loc_lambda, loc_lir, loc_gir) = _veigs_eig_local_bound(
                     Ai, Bi, eig_list, V, ind_right, rough,
                     global_r_local, global_s_local, global_rho_local, global_sigma,
-                    false, SIGMA_max, false, direction_right)
+                    false, SIGMA_max, false, direction_right; outer_matmul)
                 append!(lambda, loc_lambda)
                 append!(ind_range, collect(loc_gir))
                 lir_r = collect(loc_lir)
@@ -252,7 +261,7 @@ function _veigs_dispatch(A::AbstractMatrix, B::AbstractMatrix,
                 (loc_lambda, loc_lir, loc_gir) = _veigs_eig_local_bound(
                     Ai, Bi, eig_list, V, ind_left, rough,
                     global_r_local, global_s_local, global_rho, global_sigma_local,
-                    SIGMA_min, false, direction_left, false)
+                    SIGMA_min, false, direction_left, false; outer_matmul)
                 prepend!(lambda, loc_lambda)
                 prepend!(ind_range, collect(loc_gir))
                 lir_l = collect(loc_lir)
@@ -485,7 +494,7 @@ function _veigs_eig_local_bound(Ai::AbstractMatrix{<:Interval},
                                  global_r::Int, global_s::Int,
                                  global_rho::Real, global_sigma::Real,
                                  SIGMA_min::Bool, SIGMA_max::Bool,
-                                 direction_left::Bool, direction_right::Bool)
+                                 direction_left::Bool, direction_right::Bool; outer_matmul::Symbol = :fast)
     n = size(Ai, 1)
     m = length(eig_list)
     λ_B_min, lambda_rough_min, lambda_rough_max = rough
@@ -654,7 +663,7 @@ function _veigs_eig_local_bound(Ai::AbstractMatrix{<:Interval},
 
     Vc = V[:, r:s]
     chunk = lehmann_behnke(Ai, Bi, eig_list, Vc, global_rho, global_sigma,
-                           λ_B_min, r, s; do_shift = _VEIGS_DO_SHIFT)
+                           λ_B_min, r, s; do_shift = _VEIGS_DO_SHIFT, outer_matmul)
     return (chunk, collect(r:s), collect(global_r:global_s))
 end
 
