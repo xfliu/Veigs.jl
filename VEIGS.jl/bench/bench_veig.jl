@@ -1,6 +1,6 @@
 # bench/bench_veig.jl
 #
-# Run with: julia --project=. bench/bench_veig.jl
+# Run with: julia --project=bench bench/bench_veig.jl
 
 using BenchmarkTools, LinearAlgebra, Random
 using Veigs: veig

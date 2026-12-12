@@ -28,7 +28,7 @@
 
 using LinearAlgebra
 using SparseArrays
-using IntervalArithmetic: Interval, interval, mid, hull, mag
+using IntervalArithmetic: Interval, interval, mid, hull, mag, inf, sup
 
 const _VEIG_MAX_ROUGH_K = 30        # rough-bound iter cap. MATLAB has 10
                                     # (veig.m lines 114, 145); we raise to 30
@@ -102,24 +102,22 @@ function veig(A::AbstractMatrix, B::AbstractMatrix, ind = 1:size(A, 1))
     while index ≤ max_ind
         eig_test = eig_list[index]
 
-        # ---- Rough lower bound ---------------------------------------------
+        # ---- Rough lower / upper bounds (certified inertia) ----------------
         # Even at the spectrum extremes, the approximate eigenvalue may
-        # lie on the wrong side of the exact eigenvalue. Certify its inertia
-        # before using it as an endpoint (upstream MATLAB PR #3).
-        (neg_num_low, lambda_test_low) =
-            _rough_lower_search(A_mid, B_mid, eig_test, index)
+        # lie on the wrong side of the exact eigenvalue. The inertia used to
+        # label the enclosure is read from the SAME verified factorization
+        # whose residual ΔM is certified below (audit F1): the count and the
+        # residual bound refer to one matrix P·L·D·Lᵀ·Pᵀ.
+        (neg_num_low, lambda_test_low, ΔM_low) =
+            _rough_search_certified(Ai, Bi, eig_test, index; side = :lower)
+        (neg_zero_num_upper, lambda_test_upper, ΔM_up) =
+            _rough_search_certified(Ai, Bi, eig_test, index; side = :upper)
 
-        # ---- Rough upper bound ---------------------------------------------
-        (neg_zero_num_upper, lambda_test_upper) =
-            _rough_upper_search(A_mid, B_mid, eig_test, index)
-
-        # ---- Verified lower bound ------------------------------------------
+        # ---- Verified lower / upper bounds ---------------------------------
         lambda_lower = _verified_one_sided_bound(
-            Ai, Bi, lambda_test_low, eig_test, min_eig_B; side = :lower)
-
-        # ---- Verified upper bound ------------------------------------------
+            Bi, ΔM_low, lambda_test_low, eig_test, min_eig_B; side = :lower)
         lambda_upper = _verified_one_sided_bound(
-            Ai, Bi, lambda_test_upper, eig_test, min_eig_B; side = :upper)
+            Bi, ΔM_up, lambda_test_upper, eig_test, min_eig_B; side = :upper)
 
         # ---- Store bound ---------------------------------------------------
         eig_bound = hull(interval(lambda_lower), interval(lambda_upper))
@@ -160,81 +158,90 @@ function _check_sym_midpoint(M::AbstractMatrix, name::String)
     return nothing
 end
 
-# Float-only midpoint LDL + inertia. Used inside the rough-bound search.
-# Returns (neg, pos, zer, F::Bool) and a `failed::Bool` flag.
-# `failed=true` only for hard LAPACK failures (info < 0). Singular pivots
-# (info > 0) still yield valid factors with a zero block in D, which
-# `inertia` correctly counts as a zero eigenvalue.
-function _midpoint_inertia(M_mid::AbstractMatrix)
-    Mm = (M_mid + transpose(M_mid)) / 2     # defensive symmetrization
-    F = bunchkaufman(Symmetric(Mm, :L); check = false)
-    F.info < 0 && return (0, 0, 0, true, true)   # true LAPACK failure
-    D = Matrix(F.D)
-    (neg, pos, zer, F_unc) = inertia(D)
-    return (neg, pos, zer, F_unc, false)
+# Certified inertia of A − λB at a float shift λ.
+#
+# Factor the INTERVAL matrix A − λB with dense Bunch–Kaufman (audit F4: the
+# unpivoted tridiagonal / sparse no-pivot backends suffer unbounded element
+# growth when λ is close to an eigenvalue, which is exactly where veig shifts),
+# then read the inertia of the computed D. By Sylvester's law the counts are
+# the inertia of the exact product P·L·D·Lᵀ·Pᵀ, and ΔM encloses
+# (A − λB) − P·L·D·Lᵀ·Pᵀ. Returns `(neg, zer, ΔM, usable)`; `usable == false`
+# when LAPACK rejected the input or a 2×2 block's sign is undecidable.
+function _certified_inertia_at(Ai::AbstractMatrix{<:Interval},
+                               Bi::AbstractMatrix{<:Interval}, λ::Float64)
+    Mi = Ai .- interval(λ) .* Bi
+    _, D, _, ΔM, ok = verified_ldl(Mi; ldl_backend = :dense)
+    ok || return (0, 0, ΔM, false)
+    (neg, _, zer, F_unc) = inertia(D)
+    F_unc && return (neg, zer, ΔM, false)
+    return (neg, zer, ΔM, true)
 end
 
-function _rough_lower_search(A_mid::AbstractMatrix, B_mid::AbstractMatrix,
-                             eig_test::Real, index::Int)
+# Search for a shift on the requested side of eigenvalue number `index`,
+# using certified inertia. Lower side: need neg < index (so λ_test sits below
+# λ_index in the certified count). Upper side: need neg + zer ≥ index.
+# Returns `(count, λ_test, ΔM)` where `count` is neg (lower) or neg+zer
+# (upper) of the factorization whose residual is ΔM.
+function _rough_search_certified(Ai::AbstractMatrix{<:Interval},
+                                 Bi::AbstractMatrix{<:Interval},
+                                 eig_test::Real, index::Int; side::Symbol)
+    side === :lower || side === :upper ||
+        throw(ArgumentError("side must be :lower or :upper"))
     lambda_test = float(eig_test)
     for k in 0:_VEIG_MAX_ROUGH_K
-        E = A_mid .- lambda_test .* B_mid
-        (neg, _, _, F_unc, failed) = _midpoint_inertia(E)
-        if failed || F_unc || neg ≥ index
-            # Step further down.
-            step = max(eps(eig_test), abs(eig_test)) * 10.0^(k - 10)
-            lambda_test = float(eig_test) - step
+        (neg, zer, ΔM, usable) = _certified_inertia_at(Ai, Bi, lambda_test)
+        if side === :lower
+            usable && neg < index && return (neg, lambda_test, ΔM)
         else
-            return (neg, lambda_test)
+            usable && (neg + zer) ≥ index && return (neg + zer, lambda_test, ΔM)
         end
+        step = max(eps(eig_test), abs(eig_test)) * 10.0^(k - 10)
+        lambda_test = side === :lower ? float(eig_test) - step : float(eig_test) + step
     end
-    error("veig: rough lower bound search exceeded iteration limit at index $index")
+    error("veig: rough $(side) bound search exceeded iteration limit at index $index")
 end
 
-function _rough_upper_search(A_mid::AbstractMatrix, B_mid::AbstractMatrix,
+_as_interval_matrix(M::AbstractMatrix{<:Interval}) = M
+_as_interval_matrix(M::AbstractMatrix) = interval.(Matrix(M))
+
+# Back-compatible wrappers (2-tuple return), used by the test suite.
+function _rough_lower_search(A::AbstractMatrix, B::AbstractMatrix,
                              eig_test::Real, index::Int)
-    lambda_test = float(eig_test)
-    for k in 0:_VEIG_MAX_ROUGH_K
-        E = A_mid .- lambda_test .* B_mid
-        (neg, _, zer, F_unc, failed) = _midpoint_inertia(E)
-        if failed || F_unc || (neg + zer) < index
-            step = max(eps(eig_test), abs(eig_test)) * 10.0^(k - 10)
-            lambda_test = float(eig_test) + step
-        else
-            return (neg + zer, lambda_test)
-        end
-    end
-    error("veig: rough upper bound search exceeded iteration limit at index $index")
+    (c, λ, _) = _rough_search_certified(_as_interval_matrix(A), _as_interval_matrix(B),
+                                        eig_test, index; side = :lower)
+    return (c, λ)
+end
+function _rough_upper_search(A::AbstractMatrix, B::AbstractMatrix,
+                             eig_test::Real, index::Int)
+    (c, λ, _) = _rough_search_certified(_as_interval_matrix(A), _as_interval_matrix(B),
+                                        eig_test, index; side = :upper)
+    return (c, λ)
 end
 
-# Verified-bound branch (lower or upper). Returns the certified scalar bound.
-function _verified_one_sided_bound(Ai::AbstractMatrix{<:Interval},
-                                   Bi::AbstractMatrix{<:Interval},
+# Verified-bound branch (lower or upper). `ΔM` is the certified residual of
+# the factorization whose inertia labelled this bound. Returns the certified
+# scalar bound, rounded outward (audit F3).
+#
+# Lower side: err·B + E ≻ 0 for every E ∈ ΔM gives
+#   A − (λ − err)B = P L D Lᵀ Pᵀ + E + err·B ≻ P L D Lᵀ Pᵀ,
+# so λ_{neg+1} > λ − err. Upper side: err·B − E ≻ 0 gives λ_{neg+zer} < λ + err.
+# Both signs are checked, as in the MATLAB reference.
+function _verified_one_sided_bound(Bi::AbstractMatrix{<:Interval},
+                                   ΔM::AbstractMatrix{<:Interval},
                                    lambda_test::Real, eig_test::Real,
                                    min_eig_B::Real; side::Symbol)
     side === :lower || side === :upper ||
         throw(ArgumentError("side must be :lower or :upper"))
 
-    # Construct the interval matrix M = A - lambda_test * B and factor it.
-    λi = interval(lambda_test)
-    Mi = Ai .- λi .* Bi
-    L, D, p, ΔM, ok = verified_ldl(Mi)
-    ok || throw(VeigsLDLFailureError(
-        "veig: midpoint LDL of (A - λ B) failed at λ = $lambda_test ($side branch)"))
-
-    # diff_m_inf = ‖ΔM‖_∞ via mag (interval-aware sup of |·|).
+    # Seed only (not part of the certificate): ‖ΔM‖_∞ / λ_min(B).
     diff_m_inf = opnorm(mag.(ΔM), Inf)
+    diff_m_inf == 0 && return float(lambda_test)
 
-    if diff_m_inf == 0
-        return float(lambda_test)
-    end
-
-    err_est = max(eps(eig_test), diff_m_inf / min_eig_B)
+    err_est = max(eps(eig_test), diff_m_inf / abs(min_eig_B))
     is_positive = false
     for _ in 1:_VEIG_MAX_VERIFIED_K
         err_est *= 2
         err_est_i = interval(err_est)
-        # Both directions: err_est*B ± ΔM must be PD.
         tmp_plus  = err_est_i .* Bi .+ ΔM
         tmp_minus = err_est_i .* Bi .- ΔM
         if verified_isspd(sym_hull(tmp_plus)) && verified_isspd(sym_hull(tmp_minus))
@@ -245,5 +252,6 @@ function _verified_one_sided_bound(Ai::AbstractMatrix{<:Interval},
     is_positive || error(
         "veig: failed to certify err_est in verified $(side) bound at λ = $lambda_test")
 
-    return side === :lower ? float(lambda_test) - err_est : float(lambda_test) + err_est
+    λi = interval(float(lambda_test)); ei = interval(err_est)
+    return side === :lower ? inf(λi - ei) : sup(λi + ei)
 end

@@ -1,0 +1,102 @@
+# test/test_audit_regressions.jl
+#
+# Regression tests for the pre-submission audit (findings F1, F3, F4, F6).
+#
+# Exact-spectrum construction: Q = H₁₆ / 4 with H₁₆ the Sylvester Hadamard
+# matrix is orthogonal with entries ±1/4, and for small dyadic diagonal D every
+# entry of Q·D·Qᵀ is a short sum of dyadic numbers, computed exactly in
+# Float64. The eigenvalues of the stored (dense, non-banded) matrix are
+# therefore exactly the entries of D.
+
+using Test, LinearAlgebra, Random
+import Veigs
+using IntervalArithmetic: inf, sup, interval, isequal_interval
+
+function _hadamard(k)
+    H = reshape([1.0], 1, 1)
+    for _ in 1:k
+        H = [H H; H -H]
+    end
+    return H
+end
+
+function _exact_pencil(d::Vector{Float64}; seed = 1)
+    n = length(d); @assert n == 16
+    Q = _hadamard(4) ./ 4
+    A = Q * Diagonal(d) * Q'
+    @assert A == A'                               # exact symmetry
+    @assert Q' * Q == Matrix(1.0I, n, n)          # exact orthogonality
+    return A, Matrix(1.0I, n, n)
+end
+
+_contains(b, x) = inf(b) ≤ x ≤ sup(b)
+
+@testset "audit regressions" begin
+
+    @testset "F1. veig: every enclosure contains its exactly known eigenvalue" begin
+        rng = MersenneTwister(20261117)
+        spectra = Vector{Vector{Float64}}()
+        push!(spectra, collect(1.0:16.0))
+        # tight clusters (gaps 2^-30 and 2^-40) and a negative part
+        push!(spectra, sort([-3.0, -3.0 + 2.0^-30, -1.0, 0.5, 1.0, 1.0 + 2.0^-40, 1.0 + 2.0^-39,
+                             2.0, 2.0, 2.0, 4.0, 4.0 + 2.0^-30, 7.0, 8.0, 8.0 + 2.0^-20, 9.0]))
+        for _ in 1:20
+            push!(spectra, sort(Float64.(rand(rng, -64:64, 16)) ./ 8))   # repeats likely
+        end
+        n_checked = 0
+        for d in spectra
+            A, B = _exact_pencil(d)
+            bounds, ir = Veigs.veig(A, B)
+            @test ir == 1:16
+            for (j, i) in enumerate(ir)
+                @test _contains(bounds[j], d[i])
+                n_checked += 1
+            end
+        end
+        @test n_checked == 16 * length(spectra)
+    end
+
+    @testset "F1. certified search: count is the inertia of the certified factor" begin
+        A, B = _exact_pencil(collect(1.0:16.0))
+        Ai = interval.(A); Bi = interval.(B)
+        for idx in (1, 5, 16), side in (:lower, :upper)
+            cnt, λ, ΔM = Veigs._rough_search_certified(Ai, Bi, Float64(idx), idx; side = side)
+            _, D, _, ΔM2, ok = Veigs.verified_ldl(Ai .- interval(λ) .* Bi; ldl_backend = :dense)
+            neg, _, zer, F = Veigs.inertia(D)
+            @test ok && !F
+            @test cnt == (side === :lower ? neg : neg + zer)
+            @test all(isequal_interval.(ΔM, ΔM2))  # deterministic: same factorization
+        end
+    end
+
+    @testset "F3. veig endpoints are outward-rounded (non-representable quotients)" begin
+        for (a, b) in ((1.0, 3.0), (2.0, 3.0), (10.0, 3.0), (1.0, 7.0), (-5.0, 9.0))
+            bounds, ir = Veigs.veig(reshape([a], 1, 1), reshape([b], 1, 1))
+            @test ir == 1:1
+            @test BigFloat(inf(only(bounds))) ≤ BigFloat(a) / BigFloat(b) ≤ BigFloat(sup(only(bounds)))
+        end
+    end
+
+    @testset "F4. veig on tridiagonal P1 pencil: no element-growth blow-up" begin
+        for n in (5, 20, 60)
+            K = Matrix(SymTridiagonal(fill(2.0, n), fill(-1.0, n - 1)))
+            M = Matrix(SymTridiagonal(fill(4.0 / 6, n), fill(1.0 / 6, n - 1)))
+            bounds, ir = Veigs.veig(K, M)
+            @test ir == 1:n
+            relw = [(sup(b) - inf(b)) / abs(inf(b) + sup(b)) * 2 for b in bounds]
+            @test maximum(relw) < 1e-8
+            # analytic spectrum of the exact pencil lies within 1e-12 relative
+            θ = (1:n) .* π ./ (n + 1)
+            λ = sort((2 .- 2 .* cos.(θ)) ./ ((4 .+ 2 .* cos.(θ)) ./ 6))
+            @test all(inf(bounds[i]) - 1e-12 * λ[i] ≤ λ[i] ≤ sup(bounds[i]) + 1e-12 * λ[i] for i in 1:n)
+        end
+    end
+
+    @testset "F6. `using LinearAlgebra, Veigs` has no exported-name clash" begin
+        m = Module(:VeigsClashProbe)
+        Core.eval(m, :(using LinearAlgebra, Veigs))
+        r = Core.eval(m, :(verified_inertia(Diagonal([1.0, -2.0, 0.0]))))
+        @test r == (1, 1, 1, false)
+        @test Veigs.inertia === Veigs.verified_inertia
+    end
+end

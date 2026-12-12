@@ -1,0 +1,18 @@
+# Benchmark environment. Run from VEIGS.jl/ with:
+#   julia --project=bench -e 'using Pkg; Pkg.instantiate()'
+#   julia --project=bench bench/bench_veigs.jl
+[deps]
+BenchmarkTools = "6e4b80f9-dd63-53aa-95a3-0cdb28fa8baf"
+Ferrite = "c061ca5d-56c9-439f-9c0e-210fe06d3992"
+IntervalArithmetic = "d1acc4aa-44c8-5952-acd4-ba5d80a2a253"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
+Veigs = "e7a4c6f1-3f8b-4c2d-9a1e-2b8c5f7d9e3a"
+
+[sources]
+Veigs = {path = ".."}
+
+[compat]
+BenchmarkTools = "1.8.0"
+Ferrite = "1"

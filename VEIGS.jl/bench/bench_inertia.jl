@@ -1,6 +1,6 @@
 # bench/bench_inertia.jl
 #
-# Run with: julia --project=. bench/bench_inertia.jl
+# Run with: julia --project=bench bench/bench_inertia.jl
 
 using BenchmarkTools, LinearAlgebra, Random
 using Veigs: inertia

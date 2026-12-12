@@ -24,7 +24,7 @@
 # loop guard.
 
 using LinearAlgebra
-using IntervalArithmetic: Interval, interval
+using IntervalArithmetic: Interval, interval, sup
 
 # Hard cap on the number of doublings. MATLAB has no explicit cap, but the
 # schedule reaches λ = bound at k=33 by construction (delta * 2^32 ==
@@ -98,21 +98,16 @@ function _rough_search(A::AbstractMatrix, B::AbstractMatrix,
     delta = max(eps(), abs(λ_seed / 2.0^32 - λ_extreme / 2.0^32))
     isfinite(delta) ||
         throw(VeigsRoughBoundError("rough_bounds: nonfinite search step"))
+    # Every quantity passed to the Rump test as an upper bound is itself
+    # rounded upward (audit F5): norms via `_nonneg_norms_up`, products and
+    # sums via scalar interval arithmetic.
     u = eps(Float64) / 2
-    rfac = u / (1 - u)
+    rfac = sup(interval(u) / (interval(1.0) - interval(u)))
     n = size(A_mid, 1)
-
-    # Precompute scalar p-norm bounds on the float A_mid, B_mid (and any
-    # input radii). These don't change with λ; reused across all loop iters.
-    nrm1_A    = opnorm(A_mid, 1)
-    nrmI_A    = opnorm(A_mid, Inf)
-    nrm1_B    = opnorm(B_mid, 1)
-    nrmI_B    = opnorm(B_mid, Inf)
-    nrm1_Arad = A_rad === nothing ? 0.0 : opnorm(A_rad, 1)
-    nrmI_Arad = A_rad === nothing ? 0.0 : opnorm(A_rad, Inf)
-    nrm1_Brad = B_rad === nothing ? 0.0 : opnorm(B_rad, 1)
-    nrmI_Brad = B_rad === nothing ? 0.0 : opnorm(B_rad, Inf)
-
+    _norms(M) = M === nothing ? (0.0, 0.0) : _nonneg_norms_up(abs.(M))
+    nrm1_B, nrmI_B       = _norms(B_mid)
+    nrm1_Arad, nrmI_Arad = _norms(A_rad)
+    nrm1_Brad, nrmI_Brad = _norms(B_rad)
     for k in 1:_ROUGH_BOUNDS_MAX_K
         step = delta * 2.0^(k - 1)
         λ = direction === :lower ? λ_seed - step : λ_seed + step
@@ -140,12 +135,12 @@ function _rough_search(A::AbstractMatrix, B::AbstractMatrix,
         #       u/(1-u)·(‖M_mid‖_p + |λ|·‖B_mid‖_p)
         # Sub-additivity of the norms gives an upper bound for the full
         # radius without ever forming a per-entry M_rad matrix (DESIGN.md §1).
-        absλ    = abs(λ)
-        nrm1_M  = opnorm(M_mid, 1)
-        nrmI_M  = opnorm(M_mid, Inf)
-        r1_bnd   = rfac * (nrm1_M + absλ * nrm1_B) + nrm1_Arad + absλ * nrm1_Brad
-        rinf_bnd = rfac * (nrmI_M + absλ * nrmI_B) + nrmI_Arad + absλ * nrmI_Brad
-
+        absλ    = interval(abs(λ))
+        nrm1_M, nrmI_M = _nonneg_norms_up(abs.(M_mid))
+        r1_bnd   = sup(interval(rfac) * (interval(nrm1_M) + absλ * interval(nrm1_B)) +
+                       interval(nrm1_Arad) + absλ * interval(nrm1_Brad))
+        rinf_bnd = sup(interval(rfac) * (interval(nrmI_M) + absλ * interval(nrmI_B)) +
+                       interval(nrmI_Arad) + absλ * interval(nrmI_Brad))
         if _verified_isspd_rump2006_midrad(M_mid, (r1_bnd, rinf_bnd), n)
             return λ
         end

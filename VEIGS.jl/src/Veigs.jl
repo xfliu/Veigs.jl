@@ -126,8 +126,13 @@ include("veig.jl")
 include("lehmann_behnke.jl")
 include("veigs_driver.jl")     # iter 7 — `veigs` function lives here
 
+# Julia ≥ 1.12 exports `LinearAlgebra.inertia`; exporting a function of the
+# same name makes `using LinearAlgebra, Veigs` ambiguous (audit F6). The
+# public name is `verified_inertia`; `Veigs.inertia` stays as an alias.
+const verified_inertia = inertia
+
 export veig, veigs,
-       inertia, verified_isspd, verified_ldl, rough_lower, rough_upper,
+       verified_inertia, verified_isspd, verified_ldl, rough_lower, rough_upper,
        lehmann_behnke, sym_hull, DEFAULT_ISSPD_METHOD,
        VeigsError, VeigsLDLFailureError, VeigsClusterTooLargeError,
        VeigsLehmannBehnkeError, VeigsRoughBoundError, VeigsSizeError

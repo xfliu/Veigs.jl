@@ -1,6 +1,6 @@
 # bench/bench_verified_ldl.jl
 #
-# Run with: julia --project=. bench/bench_verified_ldl.jl
+# Run with: julia --project=bench bench/bench_verified_ldl.jl
 
 using BenchmarkTools, LinearAlgebra, Random
 using Veigs: verified_ldl

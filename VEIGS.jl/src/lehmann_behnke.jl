@@ -142,29 +142,38 @@ function lehmann_behnke(A::AbstractMatrix, B::AbstractMatrix,
         abs_B   = abs.(B_mid_f)
         abs_Vf  = abs.(Vf)
         abs_nV  = abs.(nV)
-        u       = eps(precision) / 2
+        # Rigorous radius (audit F5). The exact error of fl(M·X) is at most
+        # γ_k·(|M|·|X|), k = max nnz per row. The bound itself is evaluated in
+        # round-to-nearest: fl(|M|·|X|) ≥ (1 − γ_k)·|M|·|X| for nonnegative
+        # data. `gA` = γ_k / ((1 − γ_k)(1 − u)) and `cA` = 1 / ((1 − γ_k)(1 − u)),
+        # both rounded upward, compensate that stage; the final (1 + 4u)
+        # inflation covers the two-term sum and the scaling multiply.
+        # Standard model without underflow.
         k_A = _max_nnz_per_row(A_mid_f)
         k_B = _max_nnz_per_row(B_mid_f)
-        γA  = (k_A * u) / (1 - k_A * u)
-        γB  = (k_B * u) / (1 - k_B * u)
+        gA, cA = _lb_up_factor(precision, k_A), _lb_rad_factor(precision, k_A)
+        gB, cB = _lb_up_factor(precision, k_B), _lb_rad_factor(precision, k_B)
+        infl = 1 + 4 * (eps(precision) / 2)
 
         BV_mid  = B_mid_f * Vf
         AV_mid  = A_mid_f * Vf
         BnV_mid = B_mid_f * nV
         AnV_mid = A_mid_f * nV
 
-        BV_rad  = γB .* (abs_B * abs_Vf)
-        AV_rad  = γA .* (abs_A * abs_Vf)
-        BnV_rad = γB .* (abs_B * abs_nV)
-        AnV_rad = γA .* (abs_A * abs_nV)
+        BV_rad  = gB .* (abs_B * abs_Vf)
+        AV_rad  = gA .* (abs_A * abs_Vf)
+        BnV_rad = gB .* (abs_B * abs_nV)
+        AnV_rad = gA .* (abs_A * abs_nV)
         if B_rad_f !== nothing
-            BV_rad  = BV_rad  .+ B_rad_f * abs_Vf
-            BnV_rad = BnV_rad .+ B_rad_f * abs_nV
+            BV_rad  = BV_rad  .+ cB .* (B_rad_f * abs_Vf)
+            BnV_rad = BnV_rad .+ cB .* (B_rad_f * abs_nV)
         end
         if A_rad_f !== nothing
-            AV_rad  = AV_rad  .+ A_rad_f * abs_Vf
-            AnV_rad = AnV_rad .+ A_rad_f * abs_nV
+            AV_rad  = AV_rad  .+ cA .* (A_rad_f * abs_Vf)
+            AnV_rad = AnV_rad .+ cA .* (A_rad_f * abs_nV)
         end
+        BV_rad  .*= infl; AV_rad  .*= infl
+        BnV_rad .*= infl; AnV_rad .*= infl
 
         BV  = _pack_midrad(BV_mid,  BV_rad,  precision)
         AV  = _pack_midrad(AV_mid,  AV_rad,  precision)
@@ -313,4 +322,20 @@ function _lehmann_solve(SA::AbstractMatrix{<:Interval},
         throw(VeigsLehmannBehnkeError(
             "lehmann_behnke: veig returned $(length(bounds)) bounds, expected ≥ $m"))
     return bounds[1:m]
+end
+
+# Upward-rounded scalar factors for the `:fast` radius bound (audit F5).
+function _lb_up_factor(::Type{T}, k::Int) where T<:AbstractFloat
+    u  = interval(eps(T) / 2)
+    ku = interval(T(k)) * u
+    sup(ku) < 0.5 || return T(Inf)
+    γ  = ku / (interval(one(T)) - ku)
+    return sup(γ / ((interval(one(T)) - γ) * (interval(one(T)) - u)))
+end
+function _lb_rad_factor(::Type{T}, k::Int) where T<:AbstractFloat
+    u  = interval(eps(T) / 2)
+    ku = interval(T(k)) * u
+    sup(ku) < 0.5 || return T(Inf)
+    γ  = ku / (interval(one(T)) - ku)
+    return sup(interval(one(T)) / ((interval(one(T)) - γ) * (interval(one(T)) - u)))
 end

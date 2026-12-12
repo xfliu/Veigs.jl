@@ -1,6 +1,6 @@
 # bench/bench_lehmann_behnke.jl
 #
-# Run with: julia --project=. bench/bench_lehmann_behnke.jl
+# Run with: julia --project=bench bench/bench_lehmann_behnke.jl
 
 using BenchmarkTools, LinearAlgebra, Random
 using Veigs: lehmann_behnke

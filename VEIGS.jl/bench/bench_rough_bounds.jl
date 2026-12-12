@@ -1,6 +1,6 @@
 # bench/bench_rough_bounds.jl
 #
-# Run with: julia --project=. bench/bench_rough_bounds.jl
+# Run with: julia --project=bench bench/bench_rough_bounds.jl
 
 using BenchmarkTools, LinearAlgebra, Random
 using Veigs: rough_lower, rough_upper

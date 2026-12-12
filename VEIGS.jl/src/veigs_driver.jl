@@ -446,7 +446,10 @@ function _veigs_eig_local_bound(Ai::AbstractMatrix{<:Interval},
         Mi = Ai .- interval(λ) .* Bi
         L, D, p, ΔM, ok = verified_ldl(Mi)
         ok || throw(VeigsLDLFailureError("veigs: midpoint LDL failed at λ = $λ (right)"))
-        (neg, _, zer, _) = inertia(D)
+        (neg, _, zer, F_unc) = inertia(D)
+        # Partial counts are not a certificate (audit F2): fail closed.
+        F_unc && throw(VeigsLDLFailureError(
+            "veigs: inertia of the LDL factor at λ = $λ is undecidable (right)"))
 
         if (neg + zer) == n
             SIGMA_max    = true
@@ -506,7 +509,9 @@ function _veigs_eig_local_bound(Ai::AbstractMatrix{<:Interval},
         Mi = Ai .- interval(λ) .* Bi
         L, D, p, ΔM, ok = verified_ldl(Mi)
         ok || throw(VeigsLDLFailureError("veigs: midpoint LDL failed at λ = $λ (left)"))
-        (neg, _, _, _) = inertia(D)
+        (neg, _, _, F_unc) = inertia(D)
+        F_unc && throw(VeigsLDLFailureError(
+            "veigs: inertia of the LDL factor at λ = $λ is undecidable (left)"))
 
         if neg == 0
             SIGMA_min = true

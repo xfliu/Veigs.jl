@@ -18,6 +18,7 @@ import Veigs
     include("test_upstream_driver.jl")
     include("test_laplacian2d_pk.jl")
     include("test_laplacian2d_dumbbell.jl")
+    include("test_audit_regressions.jl")
     # include("test_lehmann_behnke.jl")  # iter 5
     # include("test_veig.jl")            # iter 6
     # include("test_veigs.jl")           # iter 7
