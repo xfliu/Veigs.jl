@@ -90,12 +90,20 @@ Random.seed!(20260501)
         @test sup(λ_int[6]) < 55.0
     end
 
-    @testset "6. cluster-too-large refusal at k=3, 4, 5" begin
+    @testset "6. requests that split a cluster return the whole cluster" begin
         # The second cluster has 4 members (49.29, 49.36, 49.48, 49.55).
-        # Asking for any k that splits it must throw.
+        # Before audit fix F8 any k that splits it threw
+        # VeigsClusterTooLargeError, because only k approximations were
+        # computed and the edge separator fell inside the cluster. `k` is the
+        # minimum number of eigenvalues returned, so the whole cluster must
+        # now be returned, with certified indices.
         K, M, _, _ = laplacian2d_dumbbell(0.025, 1)
+        ref = sort(eigvals(Symmetric(Matrix(K)), Symmetric(Matrix(M))))
         for k in (3, 4, 5, 7)
-            @test_throws VeigsClusterTooLargeError veigs(K, M, k, :smallestabs)
+            λ_int, ind = veigs(K, M, k, :smallestabs)
+            @test first(ind) == 1 && length(ind) ≥ k
+            @test all(inf(λ_int[j]) - 1e-9 * ref[i] ≤ ref[i] ≤ sup(λ_int[j]) + 1e-9 * ref[i]
+                      for (j, i) in enumerate(ind))
         end
     end
 
