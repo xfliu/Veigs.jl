@@ -169,5 +169,18 @@ _contains(b, x) = inf(b) ≤ x ≤ sup(b)
         λ = (2 .- 2 .* cos.(θ)) ./ ((4 .+ 2 .* cos.(θ)) ./ 6)
         @test res !== nothing && maximum(abs.(res[1] .- λ) ./ λ) < 1e-6
     end
+
+    @testset "F13b. λ_min(B) seed for a FEM mass matrix is sparse and fast" begin
+        n = 10_000
+        M = spdiagm(-1 => fill(1.0 / 6, n - 1), 0 => fill(4.0 / 6, n), 1 => fill(1.0 / 6, n - 1))
+        old = Veigs.DENSE_FALLBACK_MAX_N[]
+        try
+            Veigs.DENSE_FALLBACK_MAX_N[] = 100       # any dense fallback would now throw
+            e = Veigs._smallest_eig_estimate(M)
+            @test isfinite(e) && 1 / 3 - 1e-3 < e < 1 / 3 + 1e-3
+        finally
+            Veigs.DENSE_FALLBACK_MAX_N[] = old
+        end
+    end
 end
 

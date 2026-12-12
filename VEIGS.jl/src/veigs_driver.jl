@@ -448,20 +448,30 @@ _sup_abs_matrix(M::AbstractMatrix{<:Real})     = abs.(M)
 function _smallest_eig_estimate(B_mid::AbstractMatrix)
     n = size(B_mid, 1)
     if B_mid isa AbstractSparseMatrix
-        # KrylovKit shift-invert near zero — finds the smallest |λ|.
+        # KrylovKit shift-invert near zero — finds the smallest |λ|. The value
+        # is only a SEED for the verified `rough_lower` search, so an
+        # unconverged but positive Ritz value is acceptable (audit F13b): for
+        # FEM mass matrices the eigenvalues crowd near λ_min and Arnoldi often
+        # stops at a residual of ~1e-5, after which the old code fell back to
+        # a dense `eigvals` of the whole matrix (22 s at n = 10⁴, > 100 GB at
+        # n = 10⁵). Deterministic start vector as in `_krylov_start` (F9).
         try
             F = lu(sparse(Symmetric(B_mid)))
-            μs, _, info = KrylovKit.eigsolve(x -> F \ x, n, 1, :LM;
+            μs, _, info = KrylovKit.eigsolve(x -> F \ x, _krylov_start(n), 1, :LM;
                                              tol = 1e-8, maxiter = 200)
-            info.converged ≥ 1 || return _eigvals_min_dense(B_mid)
-            return real(1.0 / μs[1])
+            if !isempty(μs)
+                μ = real(μs[1])
+                (isfinite(μ) && μ > 0) && return 1.0 / μ
+            end
         catch
-            return _eigvals_min_dense(B_mid)
         end
+        n > DENSE_FALLBACK_MAX_N[] && throw(VeigsRoughBoundError(
+            "veigs: could not estimate λ_min(B) by a sparse eigensolve and the dense " *
+            "fallback is disabled for n = $n > Veigs.DENSE_FALLBACK_MAX_N[]"))
+        return _eigvals_min_dense(B_mid)
     end
     return minimum(real.(eigvals(Symmetric(Matrix(B_mid)))))
 end
-
 _eigvals_min_dense(B::AbstractMatrix) =
     minimum(real.(eigvals(Symmetric(Matrix(B)))))
 
