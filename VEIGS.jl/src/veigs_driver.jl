@@ -7,7 +7,7 @@
 # module is `Veigs.jl` and macOS APFS is case-insensitive — same name would
 # collide with the module file.)
 #
-# Public API (D-002):
+# Public API:
 #   veigs(A, B)                   # k = 1, sigma = :largestabs (legacy default)
 #   veigs(A, B, k::Int)
 #   veigs(A, B, sigma)            # sigma::Symbol or Real

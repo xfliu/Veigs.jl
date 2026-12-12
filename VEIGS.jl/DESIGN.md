@@ -168,10 +168,10 @@ This list exists so reviewers can quickly recognise things that
   explicit kwarg. See §3.
 - **No "best-effort" or "approximate" bounds.** Every public function
   either returns a bound that's mathematically rigorous or it
-  signals failure. There is no middle ground. ("A fast wrong answer
-  has zero value" — `guide.md` §11.)
+  signals failure. There is no middle ground. (A fast wrong answer
+  has zero value.)
 - **No global state for arithmetic mode.** `IntervalArithmetic.jl`'s
-  configuration is set once at module load (D-004); we don't toggle
+  configuration is set once at module load; we don't toggle
   rounding modes mid-computation. INTLAB does this for performance,
   but it makes thread safety hard and bug surface area large.
 
@@ -196,11 +196,6 @@ written rationale before code review.
 
 ## 7. Pointers
 
-- `guide.md` — operational guide for working in this repo.
-- `DECISIONS.md` — running diary of design choices (D-001 …).
-- `discussion_log.md` — phase-by-phase optimisation history (Phase 1
-  through Phase 9b).
-- `report.html` — current performance and bound-quality state.
 - `src/inertia.jl`, `src/verified_isspd.jl`, `src/verified_ldl.jl`
   — the three primitives that already align cleanly with this
   design.

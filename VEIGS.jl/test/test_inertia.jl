@@ -23,7 +23,7 @@ using IntervalArithmetic: interval, inf, sup
 
 include(joinpath(@__DIR__, "support", "matrix_factory.jl"))
 
-Random.seed!(20260501)   # D-011
+Random.seed!(20260501)
 
 @testset "inertia" begin
 

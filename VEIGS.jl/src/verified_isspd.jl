@@ -29,8 +29,8 @@
 #   The reverse is NOT guaranteed (test may return false on borderline-PD inputs,
 #   specifically when λ_min(M) ≤ ‖E‖₂).
 #
-# Throws DomainError if M contains Inf/NaN (D-015).
-# Returns false if midpoint Bunch-Kaufman fails or inertia flips (D-014).
+# Throws DomainError if M contains Inf/NaN.
+# Returns false if midpoint Bunch-Kaufman fails or inertia flips.
 
 using LinearAlgebra
 using SparseArrays
@@ -101,7 +101,7 @@ function _verified_isspd_ldl_shift(M::AbstractMatrix)
 
     # Promote to interval matrix once (idempotent if already interval).
     Mi = M isa AbstractMatrix{<:Interval} ? M : interval.(M)
-    _check_finite_midpoint(Mi)                # D-015
+    _check_finite_midpoint(Mi)
 
     Mm     = mid.(Mi)
     norm_M = max(opnorm(Mm, Inf), 1.0)

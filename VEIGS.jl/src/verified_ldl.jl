@@ -14,9 +14,9 @@
 #     containment).
 #   - When `ok == false`, the midpoint Bunch-Kaufman failed (e.g. singular up
 #     to LAPACK tolerance). The other return values are placeholder; callers
-#     should treat the result as a fall-through (D-014 spirit).
+#     should treat the result as a fall-through.
 #
-# Per D-005, default `uplo = :L` to match MATLAB `[L,D,P] = ldl(M)`. The `:U`
+# Default `uplo = :L` to match MATLAB `[L,D,P] = ldl(M)`. The `:U`
 # branch exists only so the `test_verified_ldl.jl` regression can pin both
 # orientations.
 
@@ -68,7 +68,7 @@ Returns:
   flips to `false` if LAPACK rejected the input outright (`F.info < 0`),
   which signals a programming bug rather than a numerical failure.
 
-`uplo=:L` matches MATLAB `[L,D,P] = ldl(M)` (D-005). Sparse `M` is
+`uplo=:L` matches MATLAB `[L,D,P] = ldl(M)`. Sparse `M` is
 densified before factoring (Julia's `bunchkaufman` is dense-only; mirrors the
 MATLAB `full(mid(B))` pattern in the cluster-expansion code).
 
@@ -108,7 +108,7 @@ function verified_ldl(M::AbstractMatrix; uplo::Symbol = :L,
 
     is_interval_input = M isa AbstractMatrix{<:Interval}
 
-    # Defensive: midpoint must be finite (matches D-015 spirit)
+    # Defensive: midpoint must be finite
     Mm = is_interval_input ? mid.(M) : M
     if any(!isfinite, Mm)
         throw(DomainError(M, "verified_ldl: midpoint contains Inf or NaN"))
@@ -416,7 +416,7 @@ end
 # dense Bunch-Kaufman down to O(N^{1.5}) sparse LDL — orders of magnitude
 # faster at N ≥ 1000 (DESIGN.md §1).
 #
-# Per D-013, the residual matrix returned is a SparseMatrixCSC{Interval}.
+# The residual matrix returned is a SparseMatrixCSC{Interval}.
 # ============================================================================
 
 function _verified_ldl_sparse_nopivot(M::AbstractMatrix, Mm::SparseMatrixCSC,
@@ -464,7 +464,7 @@ function _verified_ldl_sparse_nopivot(M::AbstractMatrix, Mm::SparseMatrixCSC,
     # Entry (i, j) of fl(L · fl(D·Lᵀ)) is a dot product of length t ≤ c, the
     # largest number of nonzeros in a row of L (unit diagonal included), of
     # factors carrying one earlier rounding, so its error is at most
-    # γ_{c+1}·(|L|·|D|·|Lᵀ|)_ij whatever the summation order (Higham, Thm 3.5).
+    # γ_{c+1}·(|L|·|D|·|Lᵀ|)_ij whatever the summation order (Higham, §3.1).
     # `B_round` is evaluated in round-to-nearest with the same structure
     # (relative loss ≤ γ_{c+1}), followed by one scaling and one addition
     # below; γ_{2c+4} ≥ γ_{c+1} / ((1 − γ_{c+1})(1 − u)²) covers both. This

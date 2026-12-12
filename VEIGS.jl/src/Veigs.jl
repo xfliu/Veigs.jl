@@ -11,7 +11,7 @@ module Veigs
 # Internal building blocks (also exported for cross-package reuse and testing):
 #   inertia, verified_isspd, sym_hull
 #
-# See DECISIONS.md (next to this file) for the active design choices.
+# See DESIGN.md (package root) for the design principles.
 # ============================================================================
 
 using LinearAlgebra
@@ -19,7 +19,7 @@ using SparseArrays
 using IntervalArithmetic: Interval, interval, mid, hull, radius, mag,
                            inf, sup
 
-# ---- Error hierarchy (D-008) -----------------------------------------------
+# ---- Error hierarchy -------------------------------------------------------
 abstract type VeigsError <: Exception end
 
 struct VeigsLDLFailureError      <: VeigsError; msg::String; end
@@ -86,7 +86,7 @@ end
     _check_finite_midpoint(M)
 
 Throws `DomainError` if any entry of `mid.(M)` is `Inf` or `NaN`.
-Used by `verified_isspd` (D-015) and other entry points.
+Used by `verified_isspd` and other entry points.
 """
 function _check_finite_midpoint(M::AbstractMatrix)
     Mm = mid.(M)

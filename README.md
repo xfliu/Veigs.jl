@@ -288,21 +288,15 @@ MATLAB + INTLAB toolbox on the same matrices, exported as MatrixMarket files)
 
 Both implementations enclose the cluster to the same displayed precision. Julia
 is faster on small problems; for the larger FEM matrices INTLAB's hand-tuned
-sparse interval kernels still win by a factor of two to three (see
-`VEIGS.jl/discussion_log.md` for the profiling history).
+sparse interval kernels still win by a factor of two to three.
 
 ## Testing and design
 
-* `Pkg.test()` runs 70 285 assertions (70 284 pass, one is a documented `@test_broken` corner case) in about 3 minutes: one test file per routine, each with an
+* `Pkg.test()` runs 71 401 assertions (71 400 pass, one is a documented `@test_broken` corner case) in about 3 minutes: one test file per routine, each with an
   explicit corner-case list, adversarial soundness cases, and a performance
   budget.
 * [`VEIGS.jl/DESIGN.md`](VEIGS.jl/DESIGN.md) — the design contract (verified
   post-processing, not interval linear algebra; the five verified primitives).
-* [`VEIGS.jl/DECISIONS.md`](VEIGS.jl/DECISIONS.md) — the decision log of the
-  port, [`VEIGS.jl/guide.md`](VEIGS.jl/guide.md) — the porting guide, and
-  [`VEIGS.jl/blog/veigs_jl_story.md`](VEIGS.jl/blog/veigs_jl_story.md) — the
-  development story with the performance work from the first port to the
-  current version.
 
 ## Known limitations
 

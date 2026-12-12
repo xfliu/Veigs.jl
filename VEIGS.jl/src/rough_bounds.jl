@@ -15,7 +15,7 @@
 #   - On failure (no λ in [floor, seed] or [seed, ceiling] verified PD),
 #     throws `VeigsRoughBoundError`.
 #
-# Schedule (matches MATLAB exactly per guide.md §4 iter 4):
+# Schedule (matches the MATLAB veigs implementation exactly):
 #   delta = max(eps, |seed - bound_extreme| / 2^32)
 #   k = 1, 2, 3, ...
 #   λ = seed ± delta * 2^(k-1)

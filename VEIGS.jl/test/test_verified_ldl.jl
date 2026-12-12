@@ -7,7 +7,7 @@
 #   3. Indefinite forced 2×2 block ([0 1; 1 0]): D contains a 2×2 block.
 #      Cross-check by feeding D into `inertia`: must report (1, 1, 0, false).
 #   4. Reconstruction regression — 50 random matrices, both uplo=:L and :U
-#      satisfy max|M[p,p] - L*D*L'| < 1e-10. Pinned per D-005 (uplo=:L is
+#      satisfy max|M[p,p] - L*D*L'| < 1e-10. Pinned (uplo=:L is
 #      the production path; :U exists only for this regression).
 #   5. Singular M (zeros, zero row/column): ok==true (BunchKaufman succeeds
 #      on singular symmetric matrices — D simply contains a zero block).

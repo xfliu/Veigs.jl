@@ -37,7 +37,6 @@ const _VEIG_MAX_ROUGH_K = 30        # rough-bound iter cap. MATLAB has 10
                                     # can be far off 1.0, and the relative
                                     # step schedule abs(eig_test)*10^(k-10)
                                     # needs more headroom in those cases.
-                                    # See D-017.
 const _VEIG_MAX_VERIFIED_K = 53     # verified-bound iter cap (MATLAB line 182, 218)
 const _VEIG_SIZE_CAP = 100          # MATLAB hard cap (Q-004; keep for parity)
 
