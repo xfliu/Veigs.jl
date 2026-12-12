@@ -195,5 +195,42 @@ _contains(b, x) = inf(b) ≤ x ≤ sup(b)
         end
         @test_throws ArgumentError Veigs.veigs(K, M, 1, :smallestabs; outer_matmul = :exact)
     end
-end
 
+    @testset "sparse interval products stay sparse (outer_matmul = :tight, Rayleigh fallback)" begin
+        rng = MersenneTwister(20261118)
+        n = 300
+        S = sprandn(rng, n, n, 0.02) + 2I
+        Ai = SparseArrays.sparse(findnz(S)[1], findnz(S)[2],
+                                 [interval(x - 1e-6, x + 1e-6) for x in findnz(S)[3]], n, n)
+        X = randn(rng, n, 3)
+        C = Veigs._interval_matmul(Ai, X)
+        @test size(C) == (n, 3)
+        # two point matrices inside Ai: lower and upper endpoints, exact BigFloat products
+        for Pt in (inf.(Ai), sup.(Ai))
+            E = BigFloat.(Matrix(Pt)) * BigFloat.(X)
+            @test all(inf.(C) .≤ E .≤ sup.(C))
+        end
+        v = randn(rng, n)
+        cv = Veigs._interval_matmul(Ai, v)
+        @test cv isa AbstractVector && length(cv) == n
+        Ev = BigFloat.(Matrix(inf.(Ai))) * BigFloat.(v)
+        @test all(inf.(cv) .≤ Ev .≤ sup.(cv))
+        # structured interval matrix goes through the sparse path
+        Ti = Tridiagonal(interval.(fill(-1.0, n - 1)), interval.(fill(2.0, n)), interval.(fill(-1.0, n - 1)))
+        Tv = Veigs._interval_matmul(Ti, v)
+        Et = BigFloat.(Matrix(Tridiagonal(fill(-1.0, n - 1), fill(2.0, n), fill(-1.0, n - 1)))) * BigFloat.(v)
+        @test all(inf.(Tv) .≤ Et .≤ sup.(Tv))
+        # memory: n = 2e5 tridiagonal pencil (a dense intermediate would need 6.4e11 bytes)
+        N = 200_000
+        K = spdiagm(-1 => fill(-1.0, N - 1), 0 => fill(2.0, N), 1 => fill(-1.0, N - 1))
+        Ki = interval.(K); Mi = interval.(sparse(1.0I, N, N))
+        w = randn(rng, N)
+        Veigs._rayleigh_quotient(Ki, Mi, w[1:N])            # compile
+        bytes = @allocated Veigs._rayleigh_quotient(Ki, Mi, w)
+        @test bytes < 200 * 2^20
+        rq = Veigs._rayleigh_quotient(Ki, Mi, w)
+        Ew = BigFloat.(w); exact = sum(Ew .* (BigFloat.(K) * Ew)) / sum(Ew .^ 2)
+        @test inf(rq) ≤ exact ≤ sup(rq)
+        @test sup(rq) - inf(rq) ≤ 1e-10 * abs(exact)
+    end
+end

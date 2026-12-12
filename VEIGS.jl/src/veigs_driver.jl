@@ -671,9 +671,9 @@ end
 function _rayleigh_quotient(Ai::AbstractMatrix{<:Interval},
                             Bi::AbstractMatrix{<:Interval},
                             v::AbstractVector)
+    # Sparse-aware products (see `_interval_matmul`); the sums are interval sums.
     vi = interval.(v)
-    num = transpose(vi) * Ai * vi
-    den = transpose(vi) * Bi * vi
-    # `num` and `den` are 1-element after dot products. Extract the scalar.
-    return only(num) / only(den)
+    num = sum(vi .* _interval_matmul(Ai, v))
+    den = sum(vi .* _interval_matmul(Bi, v))
+    return num / den
 end

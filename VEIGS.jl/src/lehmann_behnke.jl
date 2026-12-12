@@ -28,6 +28,36 @@
 
 using LinearAlgebra
 using IntervalArithmetic: Interval, interval, mid, hull, inf, sup
+using SparseArrays
+
+# Enclosure of A*X for a sparse interval matrix A in O(nnz(A)·size(X,2)) time and
+# O(n·size(X,2)) memory. Each entry is accumulated with IntervalArithmetic's scalar
+# operations, which are rounded outward, so the result contains the exact product
+# A*X for every point matrix in A. Products with IntervalArithmetic's `mul!` would
+# densify a SparseMatrixCSC first (`_to_stride_64` calls `Matrix(A)`).
+_iv(::Type{T}, x::Interval) where {T} = x
+_iv(::Type{T}, x::Real) where {T} = interval(T, x)
+function _interval_matmul(A::SparseArrays.AbstractSparseMatrixCSC{Interval{T}},
+                          X::AbstractVecOrMat) where {T}
+    size(A, 2) == size(X, 1) || throw(DimensionMismatch("A has $(size(A, 2)) columns, X has $(size(X, 1)) rows"))
+    n, m = size(A, 1), size(X, 2)
+    C = fill(interval(T, zero(T)), n, m)
+    rv = SparseArrays.rowvals(A); nz = SparseArrays.nonzeros(A)
+    @inbounds for c in 1:m, j in 1:size(A, 2)
+        x = X[j, c]
+        x isa Real && iszero(x) && continue
+        xj = _iv(T, x)
+        for p in SparseArrays.nzrange(A, j)
+            C[rv[p], c] += nz[p] * xj
+        end
+    end
+    return X isa AbstractVector ? vec(C) : C
+end
+# Structured interval matrices (Tridiagonal, Symmetric of a sparse matrix, ...) are
+# converted to CSC; dense interval matrices use IntervalArithmetic's product.
+_interval_matmul(A::AbstractMatrix{<:Interval}, X::AbstractVecOrMat) =
+    A isa StridedMatrix ? A * X : _interval_matmul(SparseArrays.sparse(A), X)
+_interval_matmul(A::AbstractMatrix, X::AbstractVecOrMat) = A * X
 
 """
     lehmann_behnke(A, B, eig_list, V, ρ, σ, λ_B_min, r, s; do_shift=true)
@@ -130,10 +160,12 @@ function lehmann_behnke(A::AbstractMatrix, B::AbstractMatrix,
         # v12-equivalent path: directed-rounded interval × float matmul.
         # Each per-entry interval has width = actual rounding of the
         # specific dot product, often = 0 (exact) for integer-multiplier M.
-        BV  = Bi * Vf
-        AV  = Ai * Vf
-        BnV = Bi * nV
-        AnV = Ai * nV
+        # `_interval_matmul` keeps sparse operands sparse (IntervalArithmetic's
+        # `mul!` converts them to dense matrices: O(n^2) memory).
+        BV  = _interval_matmul(Bi, Vf)
+        AV  = _interval_matmul(Ai, Vf)
+        BnV = _interval_matmul(Bi, nV)
+        AnV = _interval_matmul(Ai, nV)
     else
         # v14 path: float gemm + Wilkinson scalar bound.
         A_rad_f = _rad_float(Ai, precision)
