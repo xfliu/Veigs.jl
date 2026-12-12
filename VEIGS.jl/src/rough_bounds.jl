@@ -137,6 +137,9 @@ function _rough_search(A::AbstractMatrix, B::AbstractMatrix,
         # radius without ever forming a per-entry M_rad matrix (DESIGN.md §1).
         absλ    = interval(abs(λ))
         nrm1_M, nrmI_M = _nonneg_norms_up(abs.(M_mid))
+        # Overflowed norms: no finite radius bound exists at this candidate.
+        # Skip it explicitly rather than constructing `interval(Inf)` (NaI).
+        all(isfinite, (nrm1_M, nrmI_M, nrm1_B, nrmI_B, nrm1_Arad, nrmI_Arad, nrm1_Brad, nrmI_Brad)) || continue
         r1_bnd   = sup(interval(rfac) * (interval(nrm1_M) + absλ * interval(nrm1_B)) +
                        interval(nrm1_Arad) + absλ * interval(nrm1_Brad))
         rinf_bnd = sup(interval(rfac) * (interval(nrmI_M) + absλ * interval(nrmI_B)) +
