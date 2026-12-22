@@ -45,7 +45,7 @@ The Julia package lives in the sub-directory [`VEIGS.jl`](VEIGS.jl).
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/xfliu/veigs", subdir = "VEIGS.jl", rev = "v0.1.0")
+Pkg.add(url = "https://github.com/xfliu/veigs", subdir = "VEIGS.jl", rev = "v0.1.1")
 ```
 
 To run the tests and benchmarks from a checkout:

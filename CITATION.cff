@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "Veigs.jl: verified, index-certified eigenvalue enclosures for symmetric generalized eigenproblems"
+authors:
+  - family-names: Liu
+    given-names: Xuefeng
+version: 0.1.1
+date-released: 2026-12-23
+license: MIT
+repository-code: "https://github.com/xfliu/veigs"
+keywords:
+  - verified numerical computation
+  - interval arithmetic
+  - generalized eigenvalue problem
+  - inertia
+  - Julia

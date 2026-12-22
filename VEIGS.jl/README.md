@@ -5,7 +5,7 @@ with `B` positive definite, for dense, sparse and interval matrices.
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/xfliu/veigs", subdir = "VEIGS.jl", rev = "v0.1.0")
+Pkg.add(url = "https://github.com/xfliu/veigs", subdir = "VEIGS.jl", rev = "v0.1.1")
 ```
 
 ```julia
