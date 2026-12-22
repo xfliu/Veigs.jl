@@ -1,6 +1,6 @@
 # src/inertia.jl
 #
-# Port of MATLAB GetInertia.m (Xuefeng Liu 2011, Yuuka Yanagisawa 2025).
+# Port of MATLAB GetInertia.m (Xuefeng Liu 2011, Yuka Yanagisawa 2025).
 #
 # Counts (neg, pos, zero) eigenvalues of a block-diagonal symmetric matrix
 # composed of 1×1 and 2×2 blocks (the `D` factor of a Bunch-Kaufman LDLᵀ

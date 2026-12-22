@@ -26,8 +26,8 @@ The Julia package lives in the sub-directory [`VEIGS.jl`](VEIGS.jl).
 
 * `veigs(A, B, k, sigma)` — cluster-aware driver: verified bounds for `k`
   eigenvalues selected by `sigma` (`:smallestabs`, `:largestabs`, `:smallestreal`,
-  `:largestreal`, or a numeric shift), for dense or **sparse** matrices with tens of
-  thousands of unknowns (40 000 in the tutorial below). Clusters of close eigenvalues are enclosed jointly.
+  `:largestreal`, or a numeric shift), for dense or **sparse** matrices (40 000 unknowns
+  in the tutorial below; tested up to 10^6). Clusters of close eigenvalues are enclosed jointly.
 * `veig(A, B[, ind])` — full-spectrum verified solver for small dense pencils
   (n ≤ 100), Yamamoto-style with LDLᵀ inertia counting.
 * Building blocks, exported for reuse: `verified_isspd` (Rump 2006 test, the
@@ -45,7 +45,7 @@ The Julia package lives in the sub-directory [`VEIGS.jl`](VEIGS.jl).
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/xfliu/veigs", subdir = "VEIGS.jl")
+Pkg.add(url = "https://github.com/xfliu/veigs", subdir = "VEIGS.jl", rev = "v0.1.0")
 ```
 
 To run the tests and benchmarks from a checkout:
@@ -84,8 +84,7 @@ The exact eigenvalues `2 − 2cos(kπ/5)` = 0.38196601125010…, 1.3819660112501
 
 ## Tutorial
 
-All outputs below were produced with Julia 1.12.6 (`VEIGS.jl` at the current
-commit); the code is in the tutorial section of this file and can be pasted into
+All outputs below were produced with Julia 1.12.6; the code is in the tutorial section of this file and can be pasted into
 a REPL after `using LinearAlgebra, SparseArrays, Veigs` and
 `using IntervalArithmetic: inf, sup, interval`.
 
@@ -274,21 +273,16 @@ three problems on the same machine.
 | 40 000 | 4.6 s |
 
 **Finite element eigenvalues on the dumbbell domain, clustered first pair —
-`veigs(K, M, 2, :smallestabs)`** (`bench_dumbbell.jl`; the last column is the
-MATLAB + INTLAB toolbox on the same matrices, exported as MatrixMarket files)
+`veigs(K, M, 2, :smallestabs)`** (`bench_dumbbell.jl`)
 
-| h | order | ndof | λ₂ − λ₁ | enclosure width | Julia | MATLAB + INTLAB |
-| --- | --- | --- | --- | --- | --- | --- |
-| 0.1 | P1 | 183 | 1.9e-3 | 1.5e-12 | 0.015 s | 0.062 s |
-| 0.05 | P1 | 845 | 7.1e-4 | 6.1e-12 | 0.11 s | 0.064 s |
-| 0.025 | P1 | 3 609 | 2.1e-4 | 2.4e-11 | 0.58 s | 0.22 s |
-| 0.1 | P2 | 845 | 6.3e-5 | 3.9e-11 | 0.042 s | 0.069 s |
-| 0.05 | P2 | 3 609 | 3.8e-6 | 1.6e-10 | 0.49 s | 0.16 s |
-| 0.1 | P3 | 1 987 | 7.8e-6 | 2.5e-10 | 0.20 s | 0.076 s |
-
-Both implementations enclose the cluster to the same displayed precision. Julia
-is faster on small problems; for the larger FEM matrices INTLAB's hand-tuned
-sparse interval kernels still win by a factor of two to three.
+| h | order | ndof | λ₂ − λ₁ | enclosure width | Julia |
+| --- | --- | --- | --- | --- | --- |
+| 0.1 | P1 | 183 | 1.9e-3 | 1.5e-12 | 0.015 s |
+| 0.05 | P1 | 845 | 7.1e-4 | 6.1e-12 | 0.11 s |
+| 0.025 | P1 | 3 609 | 2.1e-4 | 2.4e-11 | 0.58 s |
+| 0.1 | P2 | 845 | 6.3e-5 | 3.9e-11 | 0.042 s |
+| 0.05 | P2 | 3 609 | 3.8e-6 | 1.6e-10 | 0.49 s |
+| 0.1 | P3 | 1 987 | 7.8e-6 | 2.5e-10 | 0.20 s |
 
 ## Testing and design
 

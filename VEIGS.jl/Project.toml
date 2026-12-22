@@ -1,7 +1,7 @@
 name = "Veigs"
 uuid = "e7a4c6f1-3f8b-4c2d-9a1e-2b8c5f7d9e3a"
-version = "0.1.0-dev"
-authors = ["Xuefeng Liu", "Yuuka Yanagisawa"]
+version = "0.1.0"
+authors = ["Xuefeng Liu"]
 
 [deps]
 IntervalArithmetic = "d1acc4aa-44c8-5952-acd4-ba5d80a2a253"
