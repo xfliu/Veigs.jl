@@ -1,4 +1,4 @@
-# Benchmark environment. Run from Veigs.jl/ with:
+# Benchmark environment. Run from the repository root with:
 #   julia --project=bench -e 'using Pkg; Pkg.instantiate()'
 #   julia --project=bench bench/bench_veigs.jl
 [deps]

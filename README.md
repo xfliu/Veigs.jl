@@ -20,8 +20,6 @@ floating point, and interval arithmetic is used only for the short certificate a
 the end (Rump's verified positive-definiteness test, Bunch–Kaufman inertia counts,
 and Lehmann–Behnke-type enclosures for clusters).
 
-The Julia package lives in the sub-directory [`Veigs.jl`](Veigs.jl).
-
 ## Features
 
 * `veigs(A, B, k, sigma)` — cluster-aware driver: verified bounds for `k`
@@ -45,14 +43,14 @@ The Julia package lives in the sub-directory [`Veigs.jl`](Veigs.jl).
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/xfliu/Veigs.jl", subdir = "Veigs.jl", rev = "v0.1.3")
+Pkg.add(url = "https://github.com/xfliu/Veigs.jl", rev = "v0.1.4")
 ```
 
 To run the tests and benchmarks from a checkout:
 
 ```bash
 git clone https://github.com/xfliu/Veigs.jl.git
-cd Veigs.jl/Veigs.jl
+cd Veigs.jl
 julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.test()'
 julia --project=. bench/bench_veigs.jl
 ```
@@ -234,7 +232,7 @@ so a failed certificate is never silent.
 ## Benchmarks
 
 Measured on a workstation with two Intel Xeon Gold 5318Y (2.1 GHz), Julia 1.12.6,
-default BLAS threads, with the scripts in `Veigs.jl/bench/`. Times are per call
+default BLAS threads, with the scripts in `bench/`. Times are per call
 after compilation.
 
 **Dense, full spectrum — `veig(A, B)`, random SPD `A`, `B = I`** (`bench_veig.jl`)
@@ -289,7 +287,7 @@ three problems on the same machine.
 * `Pkg.test()` runs 71 401 assertions (71 400 pass, one is a documented `@test_broken` corner case) in about 3 minutes: one test file per routine, each with an
   explicit corner-case list, adversarial soundness cases, and a performance
   budget.
-* [`Veigs.jl/DESIGN.md`](Veigs.jl/DESIGN.md) — the design contract (verified
+* [`DESIGN.md`](DESIGN.md) — the design contract (verified
   post-processing, not interval linear algebra; the five verified primitives).
 
 ## Known limitations
