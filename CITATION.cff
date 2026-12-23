@@ -5,10 +5,10 @@ title: "Veigs.jl: verified, index-certified eigenvalue enclosures for symmetric 
 authors:
   - family-names: Liu
     given-names: Xuefeng
-version: 0.1.1
-date-released: 2026-12-23
+version: 0.1.3
+date-released: 2026-12-24
 license: MIT
-repository-code: "https://github.com/xfliu/veigs"
+repository-code: "https://github.com/xfliu/Veigs.jl"
 keywords:
   - verified numerical computation
   - interval arithmetic

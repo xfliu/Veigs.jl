@@ -5,7 +5,7 @@ with `B` positive definite, for dense, sparse and interval matrices.
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/xfliu/veigs", subdir = "VEIGS.jl", rev = "v0.1.1")
+Pkg.add(url = "https://github.com/xfliu/Veigs.jl", subdir = "Veigs.jl", rev = "v0.1.3")
 ```
 
 ```julia
@@ -17,5 +17,6 @@ bounds, indices = veig(A, B)
 
 Run the tests with `julia --project=. -e 'using Pkg; Pkg.test()'` (about 3 minutes).
 The tutorial, API summary and known limitations are in the
-[repository README](https://github.com/xfliu/veigs#readme); the design is described in
-[`DESIGN.md`](DESIGN.md). License: MIT, see [`LICENSE`](LICENSE).
+[repository README](https://github.com/xfliu/Veigs.jl#readme); the design is described in
+[`DESIGN.md`](DESIGN.md). Claude (Anthropic) assisted in writing and reviewing the
+code, tests and documentation; the author is responsible for the content. License: MIT, see [`LICENSE`](LICENSE).

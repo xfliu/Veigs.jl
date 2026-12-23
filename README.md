@@ -20,7 +20,7 @@ floating point, and interval arithmetic is used only for the short certificate a
 the end (Rump's verified positive-definiteness test, Bunch–Kaufman inertia counts,
 and Lehmann–Behnke-type enclosures for clusters).
 
-The Julia package lives in the sub-directory [`VEIGS.jl`](VEIGS.jl).
+The Julia package lives in the sub-directory [`Veigs.jl`](Veigs.jl).
 
 ## Features
 
@@ -45,14 +45,14 @@ The Julia package lives in the sub-directory [`VEIGS.jl`](VEIGS.jl).
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/xfliu/veigs", subdir = "VEIGS.jl", rev = "v0.1.1")
+Pkg.add(url = "https://github.com/xfliu/Veigs.jl", subdir = "Veigs.jl", rev = "v0.1.3")
 ```
 
 To run the tests and benchmarks from a checkout:
 
 ```bash
-git clone https://github.com/xfliu/veigs.git
-cd veigs/VEIGS.jl
+git clone https://github.com/xfliu/Veigs.jl.git
+cd Veigs.jl/Veigs.jl
 julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.test()'
 julia --project=. bench/bench_veigs.jl
 ```
@@ -234,7 +234,7 @@ so a failed certificate is never silent.
 ## Benchmarks
 
 Measured on a workstation with two Intel Xeon Gold 5318Y (2.1 GHz), Julia 1.12.6,
-default BLAS threads, with the scripts in `VEIGS.jl/bench/`. Times are per call
+default BLAS threads, with the scripts in `Veigs.jl/bench/`. Times are per call
 after compilation.
 
 **Dense, full spectrum — `veig(A, B)`, random SPD `A`, `B = I`** (`bench_veig.jl`)
@@ -289,7 +289,7 @@ three problems on the same machine.
 * `Pkg.test()` runs 71 401 assertions (71 400 pass, one is a documented `@test_broken` corner case) in about 3 minutes: one test file per routine, each with an
   explicit corner-case list, adversarial soundness cases, and a performance
   budget.
-* [`VEIGS.jl/DESIGN.md`](VEIGS.jl/DESIGN.md) — the design contract (verified
+* [`Veigs.jl/DESIGN.md`](Veigs.jl/DESIGN.md) — the design contract (verified
   post-processing, not interval linear algebra; the five verified primitives).
 
 ## Known limitations
@@ -311,9 +311,14 @@ three problems on the same machine.
   title        = {{Veigs}: a {MATLAB} and {Julia} library for verified eigenvalue computation for matrices},
   year         = {2026},
   howpublished = {GitHub repository},
-  url          = {https://github.com/xfliu/veigs}
+  url          = {https://github.com/xfliu/Veigs.jl}
 }
 ```
+
+## Use of AI tools
+
+Claude (Anthropic) assisted in writing and reviewing the code, tests and documentation. The author is responsible for the content.
+The certificates follow from the theorems cited in the source files and are checked by the test suite.
 
 ## License
 
